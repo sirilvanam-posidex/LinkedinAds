@@ -89,28 +89,19 @@
   </div>
   <div class="card">
     <div style="display:flex; gap:6px; margin-bottom:14px; border-bottom:1px solid var(--border); padding-bottom:0;">
-      <button class="tab-btn active" data-tab="spend">Spend &amp; CTR</button>
-      <button class="tab-btn" data-tab="cpc">CPC</button>
-      <button class="tab-btn" data-tab="leads">Leads &amp; Conversions</button>
+      <button class="tab-btn active" data-tab="cpc">CPC</button>
+      <button class="tab-btn" data-tab="leads">Leads</button>
       <button class="tab-btn" data-tab="impr">Impressions</button>
       <button class="tab-btn" data-tab="clicks">Clicks</button>
+      <button class="tab-btn" data-tab="ctr">CTR</button>
+      <button class="tab-btn" data-tab="spend">Spend</button>
     </div>
-    <div class="tab-panel" data-panel="spend">
-      <div class="legend">
-        <span><span class="dot" style="background:#2a78d6"></span>Spend (Rs.)</span>
-        <span><span class="dot" style="background:#eb6834"></span>CTR (%)</span>
-      </div>
-      <div class="chart-box"><canvas id="trendChart"></canvas></div>
-    </div>
-    <div class="tab-panel" data-panel="cpc" style="display:none;">
+    <div class="tab-panel" data-panel="cpc">
       <div class="legend"><span><span class="dot" style="background:#4a3aa7"></span>Avg CPC (Rs.)</span></div>
       <div class="chart-box"><canvas id="cpcTrendChart"></canvas></div>
     </div>
     <div class="tab-panel" data-panel="leads" style="display:none;">
-      <div class="legend">
-        <span><span class="dot" style="background:#1baf7a"></span>Leads</span>
-        <span><span class="dot" style="background:#c98500"></span>Conversions</span>
-      </div>
+      <div class="legend"><span><span class="dot" style="background:#1baf7a"></span>Leads</span></div>
       <div class="chart-box"><canvas id="leadsTrendChart"></canvas></div>
     </div>
     <div class="tab-panel" data-panel="impr" style="display:none;">
@@ -120,6 +111,14 @@
     <div class="tab-panel" data-panel="clicks" style="display:none;">
       <div class="legend"><span><span class="dot" style="background:#eb6834"></span>Clicks</span></div>
       <div class="chart-box"><canvas id="clicksTrendChart"></canvas></div>
+    </div>
+    <div class="tab-panel" data-panel="ctr" style="display:none;">
+      <div class="legend"><span><span class="dot" style="background:#eb6834"></span>CTR (%)</span></div>
+      <div class="chart-box"><canvas id="ctrTrendChart"></canvas></div>
+    </div>
+    <div class="tab-panel" data-panel="spend" style="display:none;">
+      <div class="legend"><span><span class="dot" style="background:#2a78d6"></span>Spend (Rs.)</span></div>
+      <div class="chart-box"><canvas id="spendTrendChart"></canvas></div>
     </div>
   </div>
 
@@ -143,7 +142,7 @@
   </div>
 
   <p class="footer-note" id="footerNote"></p>
-  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-01 13:26:00 UTC. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
+  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-01 13:31:18 UTC. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
   </div>
 </div>
 
@@ -191,7 +190,7 @@ async function loadData(url){
 }
 
 const palette = ['#2a78d6','#eb6834','#1baf7a','#c98500','#d55181','#4a3aa7','#e34948','#008300'];
-let trendChart, cpcTrendChart, leadsTrendChart, imprTrendChart, clicksTrendChart;
+let spendTrendChart, ctrTrendChart, cpcTrendChart, leadsTrendChart, imprTrendChart, clicksTrendChart;
 let sortKey = 'spend', sortDir = -1;
 let statusFilter = 'all';
 let minDate, maxDate;
@@ -273,7 +272,7 @@ function render(){
     document.getElementById('kpis').innerHTML = '';
     groupTable.innerHTML = '';
     emptyState.style.display = 'block';
-    [trendChart,cpcTrendChart,leadsTrendChart].forEach(c=>c&&c.destroy());
+    [spendTrendChart,ctrTrendChart,cpcTrendChart,leadsTrendChart,imprTrendChart,clicksTrendChart].forEach(c=>c&&c.destroy());
     return;
   }
   emptyState.style.display = 'none';
@@ -407,16 +406,20 @@ function render(){
   const clicksSeries = dates.map(d=>byDate[d].clicks);
   const labels = dates.map(d=>d.slice(5));
 
-  if (trendChart) trendChart.destroy();
-  trendChart = new Chart(document.getElementById('trendChart'), {
-    data: { labels, datasets: [
-      {type:'line', label:'Spend', data: spendSeries, borderColor:'#2a78d6', backgroundColor:'#2a78d6', borderWidth:2, pointRadius:0, yAxisID:'y'},
-      {type:'line', label:'CTR', data: ctrSeries, borderColor:'#eb6834', backgroundColor:'#eb6834', borderWidth:2, pointRadius:0, yAxisID:'y1'}
-    ]},
+  if (spendTrendChart) spendTrendChart.destroy();
+  spendTrendChart = new Chart(document.getElementById('spendTrendChart'), {
+    type:'line',
+    data: { labels, datasets:[{ label:'Spend', data: spendSeries, borderColor:'#2a78d6', backgroundColor:'#2a78d6', borderWidth:2, pointRadius:0, tension:0.2 }] },
     options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
-      scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:10}}, grid:{display:false} },
-        y:{ position:'left', ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} },
-        y1:{ position:'right', ticks:{color:'#9aa1ad'}, grid:{display:false} } } }
+      scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:9}}, grid:{display:false} }, y:{ ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} } } }
+  });
+
+  if (ctrTrendChart) ctrTrendChart.destroy();
+  ctrTrendChart = new Chart(document.getElementById('ctrTrendChart'), {
+    type:'line',
+    data: { labels, datasets:[{ label:'CTR', data: ctrSeries, borderColor:'#eb6834', backgroundColor:'#eb6834', borderWidth:2, pointRadius:0, tension:0.2 }] },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
+      scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:9}}, grid:{display:false} }, y:{ ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} } } }
   });
 
   if (cpcTrendChart) cpcTrendChart.destroy();
@@ -429,10 +432,8 @@ function render(){
 
   if (leadsTrendChart) leadsTrendChart.destroy();
   leadsTrendChart = new Chart(document.getElementById('leadsTrendChart'), {
-    data: { labels, datasets:[
-      {type:'bar', label:'Leads', data: leadsSeries, backgroundColor:'#1baf7a'},
-      {type:'bar', label:'Conversions', data: convSeries, backgroundColor:'#c98500'}
-    ]},
+    type:'bar',
+    data: { labels, datasets:[{ label:'Leads', data: leadsSeries, backgroundColor:'#1baf7a', borderRadius:4 }] },
     options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
       scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:9}}, grid:{display:false} }, y:{ ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} } } }
   });
