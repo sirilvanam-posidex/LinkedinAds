@@ -89,18 +89,14 @@
   </div>
   <div class="card">
     <div style="display:flex; gap:6px; margin-bottom:14px; border-bottom:1px solid var(--border); padding-bottom:0;">
-      <button class="tab-btn active" data-tab="cpc">CPC</button>
-      <button class="tab-btn" data-tab="leads">Leads</button>
+      <button class="tab-btn active" data-tab="leads">Leads</button>
       <button class="tab-btn" data-tab="impr">Impressions</button>
       <button class="tab-btn" data-tab="clicks">Clicks</button>
       <button class="tab-btn" data-tab="ctr">CTR</button>
+      <button class="tab-btn" data-tab="cpc">CPC</button>
       <button class="tab-btn" data-tab="spend">Spend</button>
     </div>
-    <div class="tab-panel" data-panel="cpc">
-      <div class="legend"><span><span class="dot" style="background:#4a3aa7"></span>Avg CPC (Rs.)</span></div>
-      <div class="chart-box"><canvas id="cpcTrendChart"></canvas></div>
-    </div>
-    <div class="tab-panel" data-panel="leads" style="display:none;">
+    <div class="tab-panel" data-panel="leads">
       <div class="legend"><span><span class="dot" style="background:#1baf7a"></span>Leads</span></div>
       <div class="chart-box"><canvas id="leadsTrendChart"></canvas></div>
     </div>
@@ -111,6 +107,10 @@
     <div class="tab-panel" data-panel="clicks" style="display:none;">
       <div class="legend"><span><span class="dot" style="background:#eb6834"></span>Clicks</span></div>
       <div class="chart-box"><canvas id="clicksTrendChart"></canvas></div>
+    </div>
+    <div class="tab-panel" data-panel="cpc" style="display:none;">
+      <div class="legend"><span><span class="dot" style="background:#4a3aa7"></span>Avg CPC (Rs.)</span></div>
+      <div class="chart-box"><canvas id="cpcTrendChart"></canvas></div>
     </div>
     <div class="tab-panel" data-panel="ctr" style="display:none;">
       <div class="legend"><span><span class="dot" style="background:#eb6834"></span>CTR (%)</span></div>
@@ -142,7 +142,7 @@
   </div>
 
   <p class="footer-note" id="footerNote"></p>
-  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-01 13:31:18 UTC. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
+  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-01 13:35:04 UTC. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
   </div>
 </div>
 
