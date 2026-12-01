@@ -143,7 +143,7 @@
   </div>
 
   <p class="footer-note" id="footerNote"></p>
-  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-01 13:23:13 UTC. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
+  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-01 13:26:00 UTC. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
   </div>
 </div>
 
@@ -333,7 +333,7 @@ function render(){
     const nameCell = drillable
       ? `<span class="caret">&#9656;</span>${g.name}${statusBadge}`
       : `<span style="display:inline-block; width:17px;"></span>${g.name}${statusBadge}`;
-    return `<tr class="group-row" data-group="${g.name}" data-drillable="${drillable}" style="cursor:${drillable?'pointer':'default'};"><td>${nameCell}</td>
+    const groupRow = `<tr class="group-row" data-group="${g.name}" data-drillable="${drillable}" style="cursor:${drillable?'pointer':'default'};"><td>${nameCell}</td>
     <td>${g.startDate}</td>
     <td class="num">Rs.${Math.round(g.spend).toLocaleString('en-IN')}</td>
     <td class="num">${g.impr.toLocaleString('en-IN')}</td>
@@ -341,35 +341,43 @@ function render(){
     <td class="num">${g.ctr.toFixed(2)}%</td>
     <td class="num">Rs.${g.cpc.toFixed(2)}</td>
     <td class="num">${g.leads > 0 ? '<span class="pill">'+g.leads+'</span>' : g.leads}</td>
-    <td class="num">${cplDisplay}</td></tr>
-    <tr class="detail-row" id="detail-${i}" style="display:none;"><td colspan="9"></td></tr>`;
+    <td class="num">${cplDisplay}</td></tr>`;
+
+    if (!drillable) return groupRow;
+
+    const adsets = groups[g.name].adsets;
+    const adsetRows = Object.entries(adsets).sort((a,b)=>b[1].spend-a[1].spend).map(([name,a])=>{
+      const actr = a.impr>0 ? (a.clicks/a.impr*100).toFixed(2) : '0.00';
+      const acpc = a.clicks>0 ? (a.spend/a.clicks).toFixed(2) : '0.00';
+      const acpl = a.leads>0 ? Math.round(a.spend/a.leads).toLocaleString('en-IN') : '&mdash;';
+      return `<tr class="adset-row" data-detail-group="${g.name}" style="display:none; background:var(--card2);">
+      <td style="padding-left:34px; color:var(--sub); font-size:12.5px;">${name}</td>
+      <td style="color:var(--sub); font-size:12.5px;">${a.startDate}</td>
+      <td class="num" style="font-size:12.5px;">Rs.${Math.round(a.spend).toLocaleString('en-IN')}</td>
+      <td class="num" style="font-size:12.5px;">${a.impr.toLocaleString('en-IN')}</td>
+      <td class="num" style="font-size:12.5px;">${a.clicks.toLocaleString('en-IN')}</td>
+      <td class="num" style="font-size:12.5px;">${actr}%</td>
+      <td class="num" style="font-size:12.5px;">Rs.${acpc}</td>
+      <td class="num" style="font-size:12.5px;">${a.leads}</td>
+      <td class="num" style="font-size:12.5px;">${a.leads>0?'Rs.'+acpl:'&mdash;'}</td></tr>`;
+    }).join('');
+    return groupRow + adsetRows;
   }).join('');
 
   document.querySelectorAll('th[data-key]').forEach(th=>{
     th.classList.toggle('sorted', th.dataset.key===sortKey);
   });
 
-  document.querySelectorAll('.group-row').forEach((row, i) => {
+  document.querySelectorAll('.group-row').forEach((row) => {
     if (row.dataset.drillable !== 'true') return;
     row.addEventListener('click', () => {
-      const detailRow = document.getElementById('detail-' + i);
+      const detailRows = document.querySelectorAll(`.adset-row[data-detail-group="${CSS.escape(row.dataset.group)}"]`);
       const caret = row.querySelector('.caret');
-      const isOpen = detailRow.style.display !== 'none';
-      document.querySelectorAll('.detail-row').forEach(r => r.style.display = 'none');
+      const isOpen = detailRows.length && detailRows[0].style.display !== 'none';
+      document.querySelectorAll('.adset-row').forEach(r => r.style.display = 'none');
       document.querySelectorAll('.caret').forEach(c => c.classList.remove('open'));
       if (!isOpen) {
-        const g = row.dataset.group;
-        const adsets = groups[g].adsets;
-        const rowsHtml = Object.entries(adsets).sort((a,b)=>b[1].spend-a[1].spend).map(([name,a])=>{
-          const actr = a.impr>0 ? (a.clicks/a.impr*100).toFixed(2) : '0.00';
-          const acpc = a.clicks>0 ? (a.spend/a.clicks).toFixed(2) : '0.00';
-          const acpl = a.leads>0 ? Math.round(a.spend/a.leads).toLocaleString('en-IN') : '&mdash;';
-          return `<tr><td>${name}</td><td>${a.startDate}</td><td class="num">Rs.${Math.round(a.spend).toLocaleString('en-IN')}</td>
-          <td class="num">${a.impr.toLocaleString('en-IN')}</td><td class="num">${a.clicks.toLocaleString('en-IN')}</td><td class="num">${actr}%</td><td class="num">Rs.${acpc}</td>
-          <td class="num">${a.leads}</td><td class="num">${a.leads>0?'Rs.'+acpl:'&mdash;'}</td></tr>`;
-        }).join('');
-        detailRow.querySelector('td').innerHTML = `<table class="subtable"><tbody>${rowsHtml}</tbody></table>`;
-        detailRow.style.display = 'table-row';
+        detailRows.forEach(r => r.style.display = 'table-row');
         caret.classList.add('open');
       }
     });
