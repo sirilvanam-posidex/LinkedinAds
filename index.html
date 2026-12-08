@@ -50,6 +50,21 @@
   .subtable td{padding:8px 8px 8px 34px; border-bottom:1px solid var(--border); font-size:12.5px; color:var(--sub);}
   .subtable td.num{text-align:right; color:var(--text);}
   .footer-note{margin-top:36px; color:var(--muted); font-size:12px;}
+  .filter-bar{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:20px;}
+  .filter-bar > label{font-size:12px; color:var(--sub); text-transform:uppercase; letter-spacing:.04em;}
+  .filter-bar select{padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-size:13px; background:var(--card); color:var(--text);}
+  .ms{position:relative;}
+  .ms-btn{min-width:260px; max-width:420px; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:13px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px; text-align:left;}
+  .ms-btn span.lbl{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .ms-panel{display:none; position:absolute; z-index:20; top:calc(100% + 4px); left:0; min-width:360px; max-width:520px; background:var(--card); border:1px solid var(--border); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.12); padding:8px;}
+  .ms-panel.open{display:block;}
+  .ms-actions{display:flex; gap:8px; padding:4px 6px 8px; border-bottom:1px solid var(--border); margin-bottom:6px;}
+  .ms-actions button{padding:4px 10px; border:1px solid var(--border); border-radius:6px; background:var(--card2); color:var(--text); font-size:12px; cursor:pointer;}
+  .ms-list{max-height:320px; overflow:auto;}
+  .ms-item{display:flex; align-items:center; gap:8px; padding:7px 6px; border-radius:6px; font-size:13px; cursor:pointer;}
+  .ms-item:hover{background:var(--card2);}
+  .ms-item .ms-name{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .ms-empty{padding:10px 6px; color:var(--muted); font-size:12px;}
   .tab-btn{padding:8px 14px; border:none; background:none; color:var(--sub); font-size:13px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px;}
   .tab-btn:hover{color:var(--text);}
   .tab-btn.active{color:var(--blue); border-bottom-color:var(--blue); font-weight:500;}
@@ -63,30 +78,36 @@
   </div>
   <div class="date-controls">
     <div class="presets">
-      <button data-preset="7">7d</button>
+      <button data-preset="7" class="active">7d</button>
       <button data-preset="30">30d</button>
-      <button data-preset="all" class="active">All</button>
+      <button data-preset="all">All</button>
     </div>
     <label>From</label><input type="date" id="fromDate">
     <label>To</label><input type="date" id="toDate">
     <div class="presets">
-      <button data-status="all" class="active">All campaigns</button>
-      <button data-status="active">Active only</button>
+      <button data-status="all">All campaigns</button>
+      <button data-status="active" class="active">Active only</button>
     </div>
   </div>
 </header>
 <div class="wrap">
 
   <div id="dashboardBody">
+  <div class="filter-bar">
+    <label>Campaigns</label>
+    <div class="ms" id="campaignMs">
+      <button type="button" class="ms-btn" id="campaignBtn"><span class="lbl" id="campaignBtnLabel">All campaigns</span><span style="color:var(--muted); font-size:11px;">&#9662;</span></button>
+      <div class="ms-panel" id="campaignPanel">
+        <div class="ms-actions"><button type="button" id="msAll">Select all</button><button type="button" id="msNone">Clear</button></div>
+        <div class="ms-list" id="campaignList"></div>
+      </div>
+    </div>
+    <select id="adsetFilter" style="display:none;"></select>
+  </div>
+
   <div class="kpis" id="kpis"></div>
 
-  <div class="section-title">
-    <span>Trends</span>
-    <span style="display:flex; gap:8px;">
-      <select id="campaignFilter" style="padding:6px 10px; border:1px solid var(--border); border-radius:8px; font-size:12px; background:var(--card);"></select>
-      <select id="adsetFilter" style="padding:6px 10px; border:1px solid var(--border); border-radius:8px; font-size:12px; background:var(--card); display:none;"></select>
-    </span>
-  </div>
+  <div class="section-title"><span>Trends</span></div>
   <div class="card">
     <div style="display:flex; gap:6px; margin-bottom:14px; border-bottom:1px solid var(--border); padding-bottom:0;">
       <button class="tab-btn active" data-tab="leads">Leads</button>
@@ -138,11 +159,11 @@
       </tr></thead>
       <tbody id="groupTable"></tbody>
     </table>
-    <div id="emptyState" class="footer-note" style="display:none; text-align:center; padding:30px;">No data in this date range.</div>
+    <div id="emptyState" class="footer-note" style="display:none; text-align:center; padding:30px;">No data for the selected filters.</div>
   </div>
 
   <p class="footer-note" id="footerNote"></p>
-  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-01 13:35:04 UTC. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
+  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-08. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
   </div>
 </div>
 
@@ -192,8 +213,11 @@ async function loadData(url){
 const palette = ['#2a78d6','#eb6834','#1baf7a','#c98500','#d55181','#4a3aa7','#e34948','#008300'];
 let spendTrendChart, ctrTrendChart, cpcTrendChart, leadsTrendChart, imprTrendChart, clicksTrendChart;
 let sortKey = 'spend', sortDir = -1;
-let statusFilter = 'all';
+let statusFilter = 'active';
 let minDate, maxDate;
+let selectedCampaigns = null; // null = all campaigns in the current list; otherwise a Set of selected names
+let currentCampaignList = [];
+let adsetFor = null;
 
 const campaignStatus = {};
 
@@ -206,35 +230,61 @@ document.getElementById('toDate').value = maxDate;
 for (const k in campaignStatus) delete campaignStatus[k];
 Object.assign(campaignStatus, campaignStatusLive);
 
-const campaignNames = [...new Set(rawRows.map(r=>r[1]))].sort();
-const campaignFilter = document.getElementById('campaignFilter');
-campaignFilter.innerHTML = '<option value="__all__">All campaigns</option>' +
-  campaignNames.map(c=>{
-    const st = campaignStatus[c] || 'Active';
-    const label = st === 'Paused' ? `${c} (Paused)` : c;
-    return `<option value="${c}" data-status="${st}">${label}</option>`;
-  }).join('');
-campaignFilter.addEventListener('change', () => { updateAdsetFilter(); render(); });
-
+selectedCampaigns = null;
+adsetFor = null;
 const adsetFilter = document.getElementById('adsetFilter');
+const escHtml = (t) => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+function effectiveCampaigns(){ return selectedCampaigns ? [...selectedCampaigns] : currentCampaignList; }
+
 function updateAdsetFilter(){
-  const camp = campaignFilter.value;
-  if (camp === '__all__'){
+  const eff = effectiveCampaigns();
+  const camp = eff.length === 1 ? eff[0] : null;
+  if (!camp){
     adsetFilter.style.display = 'none';
     adsetFilter.value = '__all__';
+    adsetFor = null;
     return;
   }
   const adsets = [...new Set(rawRows.filter(r=>r[1]===camp).map(r=>r[2]))];
   if (adsets.length <= 1){
     adsetFilter.style.display = 'none';
     adsetFilter.value = '__all__';
+    adsetFor = camp;
     return;
   }
-  adsetFilter.innerHTML = '<option value="__all__">All ad sets</option>' +
-    adsets.map(a=>`<option value="${a}">${a}</option>`).join('');
+  if (adsetFor !== camp){
+    adsetFilter.innerHTML = '<option value="__all__">All ad sets</option>' +
+      adsets.map(a=>`<option value="${escHtml(a)}">${escHtml(a)}</option>`).join('');
+    adsetFilter.value = '__all__';
+    adsetFor = camp;
+  }
   adsetFilter.style.display = '';
 }
 adsetFilter.addEventListener('change', render);
+
+function renderCampaignPanel(){
+  const list = document.getElementById('campaignList');
+  const key = currentCampaignList.map(c => c + '|' + (campaignStatus[c] || 'Active')).join('\n');
+  if (list.dataset.key !== key){
+    list.dataset.key = key;
+    list.innerHTML = currentCampaignList.map(c=>{
+      const st = campaignStatus[c] || 'Active';
+      const pill = st === 'Paused' ? '<span class="pill warn">Paused</span>' : '<span class="pill">Active</span>';
+      return `<label class="ms-item"><input type="checkbox" data-camp="${escHtml(c)}"><span class="ms-name" title="${escHtml(c)}">${escHtml(c)}</span>${pill}</label>`;
+    }).join('') || '<div class="ms-empty">No campaigns in this range</div>';
+  }
+  list.querySelectorAll('input[type=checkbox]').forEach(cb=>{
+    cb.checked = !selectedCampaigns || selectedCampaigns.has(cb.dataset.camp);
+  });
+  const n = currentCampaignList.length;
+  let label;
+  if (!selectedCampaigns) label = `All campaigns (${n})`;
+  else if (selectedCampaigns.size === 0) label = 'No campaigns selected';
+  else if (selectedCampaigns.size === 1) label = [...selectedCampaigns][0];
+  else label = `${selectedCampaigns.size} of ${n} campaigns`;
+  document.getElementById('campaignBtnLabel').textContent = label;
+}
 
 function getFiltered(){
   const from = document.getElementById('fromDate').value;
@@ -243,16 +293,14 @@ function getFiltered(){
   if (statusFilter === 'active'){
     rows = rows.filter(r => (campaignStatus[r[1]] || 'Active') !== 'Paused');
   }
-  return rows;
-}
-function getTrendFiltered(){
-  const rows = getFiltered();
-  const camp = campaignFilter.value;
+  if (selectedCampaigns){
+    rows = rows.filter(r => selectedCampaigns.has(r[1]));
+  }
   const adset = adsetFilter.value;
-  let filtered = rows;
-  if (camp !== '__all__') filtered = filtered.filter(r => r[1] === camp);
-  if (adset && adset !== '__all__') filtered = filtered.filter(r => r[2] === adset);
-  return filtered;
+  if (adset && adset !== '__all__' && effectiveCampaigns().length === 1){
+    rows = rows.filter(r => r[2] === adset);
+  }
+  return rows;
 }
 
 function render(){
@@ -264,6 +312,20 @@ function render(){
   Object.assign(campaignStatus, computeLatestStatus(
     statusTriples.filter(([d]) => d >= from && d <= to)
   ));
+
+  // Campaign list: campaigns with data in range that pass the status filter. Active first, then Paused.
+  let names = [...new Set(rawRows.filter(r => r[0] >= from && r[0] <= to).map(r => r[1]))];
+  if (statusFilter === 'active') names = names.filter(c => (campaignStatus[c] || 'Active') !== 'Paused');
+  const isPaused = (c) => (campaignStatus[c] || 'Active') === 'Paused' ? 1 : 0;
+  names.sort((a,b) => isPaused(a) - isPaused(b) || a.localeCompare(b));
+  currentCampaignList = names;
+  if (selectedCampaigns){
+    const before = selectedCampaigns.size;
+    selectedCampaigns = new Set([...selectedCampaigns].filter(c => names.includes(c)));
+    if (selectedCampaigns.size === names.length || (before > 0 && selectedCampaigns.size === 0)) selectedCampaigns = null;
+  }
+  renderCampaignPanel();
+  updateAdsetFilter();
 
   const rows = getFiltered();
   const groupTable = document.getElementById('groupTable');
@@ -291,7 +353,7 @@ function render(){
   document.getElementById('kpis').innerHTML = kpiData.map(k =>
     `<div class="kpi"><p class="label">${k[0]}</p><p class="value">${k[1]}</p></div>`).join('');
 
-  // ---- Group by campaign (date-range filtered, not campaign filtered) ----
+  // ---- Group by campaign (respects date range, status and campaign selection) ----
   // Built and rendered BEFORE charts, so a chart failure can never block the table/status from updating.
   const groups = {};
   rows.forEach(r=>{
@@ -316,6 +378,8 @@ function render(){
   }));
 
   groupList.sort((a,b)=>{
+    const pa = isPaused(a.name), pb = isPaused(b.name);
+    if (pa !== pb) return pa - pb; // Active campaigns first, Paused after
     let av=a[sortKey], bv=b[sortKey];
     if (av===null) av = -Infinity; if (bv===null) bv = -Infinity;
     if (typeof av==='string') return sortDir * av.localeCompare(bv);
@@ -388,8 +452,8 @@ function render(){
   // ---- Charts (wrapped so a chart failure can never block the table/status above) ----
   try {
 
-  // ---- Trend charts (respect campaign filter) ----
-  const trows = getTrendFiltered();
+  // ---- Trend charts (same filtered rows as KPIs and table) ----
+  const trows = rows;
   const byDate = {};
   trows.forEach(r=>{
     const d = r[0];
@@ -494,6 +558,24 @@ document.getElementById('toDate').addEventListener('change', () => {
   window.__pdvRender();
 });
 
+document.getElementById('campaignBtn').addEventListener('click', (e)=>{
+  e.stopPropagation();
+  document.getElementById('campaignPanel').classList.toggle('open');
+});
+document.addEventListener('click', (e)=>{
+  if (!e.target.closest('#campaignMs')) document.getElementById('campaignPanel').classList.remove('open');
+});
+document.getElementById('campaignList').addEventListener('change', (e)=>{
+  const cb = e.target.closest('input[type=checkbox]');
+  if (!cb) return;
+  if (selectedCampaigns === null) selectedCampaigns = new Set(currentCampaignList);
+  if (cb.checked) selectedCampaigns.add(cb.dataset.camp); else selectedCampaigns.delete(cb.dataset.camp);
+  if (selectedCampaigns.size === currentCampaignList.length) selectedCampaigns = null;
+  window.__pdvRender();
+});
+document.getElementById('msAll').addEventListener('click', ()=>{ selectedCampaigns = null; window.__pdvRender(); });
+document.getElementById('msNone').addEventListener('click', ()=>{ selectedCampaigns = new Set(); window.__pdvRender(); });
+
 document.querySelectorAll('.tab-btn').forEach(btn=>{
   btn.addEventListener('click', ()=>{
     document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
@@ -506,10 +588,10 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
 } // end listener guard
 
 // Reset status filter to a known state each time new data loads
-statusFilter = 'all';
+statusFilter = 'active';
 document.querySelectorAll('[data-status]').forEach(x=>x.classList.remove('active'));
-const allBtn = document.querySelector('.presets button[data-status="all"]');
-if (allBtn) allBtn.classList.add('active');
+const activeBtn = document.querySelector('.presets button[data-status="active"]');
+if (activeBtn) activeBtn.classList.add('active');
 
 function setPreset(days){
   document.querySelectorAll('.presets button[data-preset]').forEach(b=>b.classList.remove('active'));
@@ -530,7 +612,7 @@ function setPreset(days){
 window.__pdvRender = render;
 window.__pdvSetPreset = setPreset;
 
-render();
+setPreset(7); // default view: last 7 days, Active campaigns only
 } // end initDashboard
 
 loadData(API_URL);
