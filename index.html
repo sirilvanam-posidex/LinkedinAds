@@ -64,6 +64,7 @@
   .ms-item{display:flex; align-items:center; gap:8px; padding:7px 6px; border-radius:6px; font-size:13px; cursor:pointer;}
   .ms-item:hover{background:var(--card2);}
   .ms-item .ms-name{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .ms-sub{padding-left:30px; font-size:12.5px; color:var(--sub);}
   .ms-empty{padding:10px 6px; color:var(--muted); font-size:12px;}
   .tab-btn{padding:8px 14px; border:none; background:none; color:var(--sub); font-size:13px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px;}
   .tab-btn:hover{color:var(--text);}
@@ -102,7 +103,6 @@
         <div class="ms-list" id="campaignList"></div>
       </div>
     </div>
-    <select id="adsetFilter" style="display:none;"></select>
   </div>
 
   <div class="kpis" id="kpis"></div>
@@ -215,9 +215,10 @@ let spendTrendChart, ctrTrendChart, cpcTrendChart, leadsTrendChart, imprTrendCha
 let sortKey = 'spend', sortDir = -1;
 let statusFilter = 'active';
 let minDate, maxDate;
-let selectedCampaigns = null; // null = all campaigns in the current list; otherwise a Set of selected names
+const SEP = '\u0001';
+let selectedKeys = null; // null = everything in the current list; otherwise a Set of 'campaign<SEP>adset' keys
 let currentCampaignList = [];
-let adsetFor = null;
+let currentAdsets = {}; // campaign -> [ad sets] (in range, passing status filter)
 
 const campaignStatus = {};
 
@@ -230,59 +231,48 @@ document.getElementById('toDate').value = maxDate;
 for (const k in campaignStatus) delete campaignStatus[k];
 Object.assign(campaignStatus, campaignStatusLive);
 
-selectedCampaigns = null;
-adsetFor = null;
-const adsetFilter = document.getElementById('adsetFilter');
+selectedKeys = null;
 const escHtml = (t) => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-
-function effectiveCampaigns(){ return selectedCampaigns ? [...selectedCampaigns] : currentCampaignList; }
-
-function updateAdsetFilter(){
-  const eff = effectiveCampaigns();
-  const camp = eff.length === 1 ? eff[0] : null;
-  if (!camp){
-    adsetFilter.style.display = 'none';
-    adsetFilter.value = '__all__';
-    adsetFor = null;
-    return;
-  }
-  const adsets = [...new Set(rawRows.filter(r=>r[1]===camp).map(r=>r[2]))];
-  if (adsets.length <= 1){
-    adsetFilter.style.display = 'none';
-    adsetFilter.value = '__all__';
-    adsetFor = camp;
-    return;
-  }
-  if (adsetFor !== camp){
-    adsetFilter.innerHTML = '<option value="__all__">All ad sets</option>' +
-      adsets.map(a=>`<option value="${escHtml(a)}">${escHtml(a)}</option>`).join('');
-    adsetFilter.value = '__all__';
-    adsetFor = camp;
-  }
-  adsetFilter.style.display = '';
-}
-adsetFilter.addEventListener('change', render);
+const allKeys = () => currentCampaignList.flatMap(c => currentAdsets[c].map(a => c + SEP + a));
 
 function renderCampaignPanel(){
   const list = document.getElementById('campaignList');
-  const key = currentCampaignList.map(c => c + '|' + (campaignStatus[c] || 'Active')).join('\n');
+  const key = currentCampaignList.map(c => c + '|' + (campaignStatus[c] || 'Active') + '|' + currentAdsets[c].join(',')).join('\n');
   if (list.dataset.key !== key){
     list.dataset.key = key;
     list.innerHTML = currentCampaignList.map(c=>{
       const st = campaignStatus[c] || 'Active';
       const pill = st === 'Paused' ? '<span class="pill warn">Paused</span>' : '<span class="pill">Active</span>';
-      return `<label class="ms-item"><input type="checkbox" data-camp="${escHtml(c)}"><span class="ms-name" title="${escHtml(c)}">${escHtml(c)}</span>${pill}</label>`;
+      const adsets = currentAdsets[c];
+      const head = `<label class="ms-item"><input type="checkbox" data-camp="${escHtml(c)}"><span class="ms-name" title="${escHtml(c)}">${escHtml(c)}</span>${pill}</label>`;
+      const subs = adsets.length > 1 ? adsets.map(a =>
+        `<label class="ms-item ms-sub"><input type="checkbox" data-camp="${escHtml(c)}" data-adset="${escHtml(a)}"><span class="ms-name" title="${escHtml(a)}">${escHtml(a)}</span></label>`).join('') : '';
+      return head + subs;
     }).join('') || '<div class="ms-empty">No campaigns in this range</div>';
   }
   list.querySelectorAll('input[type=checkbox]').forEach(cb=>{
-    cb.checked = !selectedCampaigns || selectedCampaigns.has(cb.dataset.camp);
+    const c = cb.dataset.camp;
+    if (cb.dataset.adset !== undefined){
+      cb.checked = !selectedKeys || selectedKeys.has(c + SEP + cb.dataset.adset);
+    } else {
+      const keys = currentAdsets[c].map(a => c + SEP + a);
+      const n = selectedKeys ? keys.filter(k => selectedKeys.has(k)).length : keys.length;
+      cb.checked = n === keys.length;
+      cb.indeterminate = n > 0 && n < keys.length;
+    }
   });
-  const n = currentCampaignList.length;
+  const nCamp = currentCampaignList.length;
   let label;
-  if (!selectedCampaigns) label = `All campaigns (${n})`;
-  else if (selectedCampaigns.size === 0) label = 'No campaigns selected';
-  else if (selectedCampaigns.size === 1) label = [...selectedCampaigns][0];
-  else label = `${selectedCampaigns.size} of ${n} campaigns`;
+  if (!selectedKeys) label = `All campaigns (${nCamp})`;
+  else {
+    const touched = currentCampaignList.filter(c => currentAdsets[c].some(a => selectedKeys.has(c + SEP + a)));
+    if (touched.length === 0) label = 'No campaigns selected';
+    else if (touched.length === 1){
+      const c = touched[0];
+      const k = currentAdsets[c].filter(a => selectedKeys.has(c + SEP + a)).length;
+      label = k === currentAdsets[c].length ? c : `${c} (${k} of ${currentAdsets[c].length} ad sets)`;
+    } else label = `${touched.length} of ${nCamp} campaigns`;
+  }
   document.getElementById('campaignBtnLabel').textContent = label;
 }
 
@@ -293,12 +283,8 @@ function getFiltered(){
   if (statusFilter === 'active'){
     rows = rows.filter(r => (campaignStatus[r[1]] || 'Active') !== 'Paused');
   }
-  if (selectedCampaigns){
-    rows = rows.filter(r => selectedCampaigns.has(r[1]));
-  }
-  const adset = adsetFilter.value;
-  if (adset && adset !== '__all__' && effectiveCampaigns().length === 1){
-    rows = rows.filter(r => r[2] === adset);
+  if (selectedKeys){
+    rows = rows.filter(r => selectedKeys.has(r[1] + SEP + r[2]));
   }
   return rows;
 }
@@ -314,18 +300,23 @@ function render(){
   ));
 
   // Campaign list: campaigns with data in range that pass the status filter. Active first, then Paused.
-  let names = [...new Set(rawRows.filter(r => r[0] >= from && r[0] <= to).map(r => r[1]))];
-  if (statusFilter === 'active') names = names.filter(c => (campaignStatus[c] || 'Active') !== 'Paused');
+  const inRange = rawRows.filter(r => r[0] >= from && r[0] <= to)
+    .filter(r => statusFilter !== 'active' || (campaignStatus[r[1]] || 'Active') !== 'Paused');
+  const adsetMap = {};
+  inRange.forEach(r => { (adsetMap[r[1]] = adsetMap[r[1]] || new Set()).add(r[2]); });
+  const names = Object.keys(adsetMap);
   const isPaused = (c) => (campaignStatus[c] || 'Active') === 'Paused' ? 1 : 0;
   names.sort((a,b) => isPaused(a) - isPaused(b) || a.localeCompare(b));
   currentCampaignList = names;
-  if (selectedCampaigns){
-    const before = selectedCampaigns.size;
-    selectedCampaigns = new Set([...selectedCampaigns].filter(c => names.includes(c)));
-    if (selectedCampaigns.size === names.length || (before > 0 && selectedCampaigns.size === 0)) selectedCampaigns = null;
+  currentAdsets = {};
+  names.forEach(c => { currentAdsets[c] = [...adsetMap[c]].sort((x,y)=>String(x).localeCompare(String(y))); });
+  if (selectedKeys){
+    const valid = new Set(allKeys());
+    const before = selectedKeys.size;
+    selectedKeys = new Set([...selectedKeys].filter(k => valid.has(k)));
+    if (selectedKeys.size === valid.size || (before > 0 && selectedKeys.size === 0)) selectedKeys = null;
   }
   renderCampaignPanel();
-  updateAdsetFilter();
 
   const rows = getFiltered();
   const groupTable = document.getElementById('groupTable');
@@ -568,13 +559,19 @@ document.addEventListener('click', (e)=>{
 document.getElementById('campaignList').addEventListener('change', (e)=>{
   const cb = e.target.closest('input[type=checkbox]');
   if (!cb) return;
-  if (selectedCampaigns === null) selectedCampaigns = new Set(currentCampaignList);
-  if (cb.checked) selectedCampaigns.add(cb.dataset.camp); else selectedCampaigns.delete(cb.dataset.camp);
-  if (selectedCampaigns.size === currentCampaignList.length) selectedCampaigns = null;
+  const SEPK = '\u0001';
+  const c = cb.dataset.camp;
+  if (selectedKeys === null){
+    selectedKeys = new Set(currentCampaignList.flatMap(x => currentAdsets[x].map(a => x + SEPK + a)));
+  }
+  const keys = cb.dataset.adset !== undefined ? [c + SEPK + cb.dataset.adset] : currentAdsets[c].map(a => c + SEPK + a);
+  keys.forEach(k => { if (cb.checked) selectedKeys.add(k); else selectedKeys.delete(k); });
+  const total = currentCampaignList.reduce((n,x)=>n+currentAdsets[x].length,0);
+  if (selectedKeys.size === total) selectedKeys = null;
   window.__pdvRender();
 });
-document.getElementById('msAll').addEventListener('click', ()=>{ selectedCampaigns = null; window.__pdvRender(); });
-document.getElementById('msNone').addEventListener('click', ()=>{ selectedCampaigns = new Set(); window.__pdvRender(); });
+document.getElementById('msAll').addEventListener('click', ()=>{ selectedKeys = null; window.__pdvRender(); });
+document.getElementById('msNone').addEventListener('click', ()=>{ selectedKeys = new Set(); window.__pdvRender(); });
 
 document.querySelectorAll('.tab-btn').forEach(btn=>{
   btn.addEventListener('click', ()=>{
