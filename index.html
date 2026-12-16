@@ -48,6 +48,8 @@ function doGet(e) {
       leads: Number(row[col['Leads']] || 0),
       conversions: Number(row[col['Conversions']] || 0),
       status: String(row[col['Campaign Status']] || 'Active').trim(),
+campaignStart: normalizeDate(row[col['Campaign Start Date']]) || '',
+adsetStart: normalizeDate(row[col['Ad Set Start Date']]) || '',
       campaignStart: normalizeDate(row[col['Campaign Start Date']]) || '',
       adsetStart: normalizeDate(row[col['Ad Set Start Date']]) || ''
     });
