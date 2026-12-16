@@ -1,618 +1,78 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<title>LinkedIn Ads Optimization Dashboard</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
-<style>
-  :root{
-    --bg:#f6f7f9; --card:#ffffff; --card2:#f0f2f5; --border:#e2e5ea;
-    --text:#16181d; --sub:#6b7280; --muted:#9aa1ad;
-    --blue:#2a78d6; --orange:#eb6834; --green:#1baf7a; --amber:#c98500; --pink:#d55181; --violet:#4a3aa7; --red:#e34948;
+/**
+ * LinkedIn Ads Dashboard - Live Data API
+ *
+ * SETUP INSTRUCTIONS:
+ * 1. Open your Google Sheet (the one your ads data lives in).
+ * 2. Go to Extensions > Apps Script.
+ * 3. Delete any starter code, paste this whole file in.
+ * 4. Update SHEET_NAME below to match your actual tab name (see line ~15).
+ * 5. Click Deploy > New deployment.
+ * 6. Select type: "Web app".
+ * 7. Execute as: "Me". Who has access: "Anyone" (needed so the dashboard can fetch it).
+ * 8. Click Deploy, authorize when prompted.
+ * 9. Copy the Web App URL it gives you - you'll paste that into the dashboard.
+ *
+ * Whenever the sheet is updated, this API reflects it immediately - no redeploy needed.
+ */
+
+// CHANGE THIS if your data tab isn't named "Sheet1"
+const SHEET_NAME = 'Sheet1';
+
+function doGet(e) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
+  const data = sheet.getDataRange().getValues();
+  const headers = data[0];
+
+  // Map header names to column indexes (case-insensitive, trimmed)
+  const col = {};
+  headers.forEach((h, i) => { col[String(h).trim()] = i; });
+
+  const required = ['Start Date (in UTC)', 'Campaign Name', 'Ad Set Name', 'Clicks', 'Total Spent', 'Impressions', 'Leads', 'Conversions', 'Campaign Status'];
+  const rows = [];
+
+  for (let r = 1; r < data.length; r++) {
+    const row = data[r];
+    if (!row[col['Start Date (in UTC)']]) continue; // skip blank rows
+
+    const dateRaw = row[col['Start Date (in UTC)']];
+    const dateIso = normalizeDate(dateRaw);
+    if (!dateIso) continue;
+
+    rows.push({
+      date: dateIso,
+      campaign: String(row[col['Campaign Name']] || '').trim(),
+      adset: String(row[col['Ad Set Name']] || '').trim(),
+      clicks: Number(row[col['Clicks']] || 0),
+      spend: Number(row[col['Total Spent']] || 0),
+      impressions: Number(row[col['Impressions']] || 0),
+      leads: Number(row[col['Leads']] || 0),
+      conversions: Number(row[col['Conversions']] || 0),
+      status: String(row[col['Campaign Status']] || 'Active').trim(),
+      campaignStart: normalizeDate(row[col['Campaign Start Date']]) || '',
+      adsetStart: normalizeDate(row[col['Ad Set Start Date']]) || ''
+    });
   }
-  *{box-sizing:border-box;}
-  body{margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
-  header{padding:24px 40px; border-bottom:1px solid var(--border); background:var(--card); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px;}
-  header h1{margin:0 0 4px; font-size:20px; font-weight:600;}
-  header p{margin:0; color:var(--sub); font-size:13px;}
-  .date-controls{display:flex; align-items:center; gap:8px; font-size:13px; flex-wrap:wrap;}
-  .date-controls label{color:var(--sub);}
-  .date-controls input[type=date], .date-controls select{padding:7px 10px; border:1px solid var(--border); border-radius:8px; font-size:13px; background:var(--card); color:var(--text);}
-  .date-controls button{padding:7px 14px; border:1px solid var(--border); border-radius:8px; background:var(--card2); color:var(--text); font-size:13px; cursor:pointer;}
-  .date-controls button.active{background:var(--blue); color:#fff; border-color:var(--blue);}
-  .presets{display:flex; gap:6px;}
-  .wrap{max-width:1280px; margin:0 auto; padding:28px 40px 60px;}
-  .kpis{display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px; margin-bottom:32px;}
-  .kpi{background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px 18px;}
-  .kpi p.label{margin:0 0 6px; font-size:11px; color:var(--sub); text-transform:uppercase; letter-spacing:.04em;}
-  .kpi p.value{margin:0; font-size:22px; font-weight:600;}
-  .section-title{font-size:15px; font-weight:600; margin:36px 0 14px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;}
-  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:20px;}
-  @media(max-width:900px){.grid2{grid-template-columns:1fr;} header{flex-direction:column; align-items:flex-start;}}
-  .card{background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px;}
-  .chart-box{position:relative; height:260px;}
-  .legend{display:flex; flex-wrap:wrap; gap:14px; margin-bottom:10px; font-size:12px; color:var(--sub);}
-  .legend span.dot{display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:5px; vertical-align:middle;}
-  table{width:100%; border-collapse:collapse; font-size:13px;}
-  th{text-align:left; padding:10px 8px; color:var(--sub); font-weight:600; border-bottom:1px solid var(--border); font-size:11px; text-transform:uppercase; letter-spacing:.03em; cursor:pointer; user-select:none; white-space:nowrap;}
-  th:hover{color:var(--text);}
-  th.sorted{color:var(--blue);}
-  td{padding:10px 8px; border-bottom:1px solid var(--border);}
-  tr.group-row{cursor:pointer;}
-  tr.group-row:hover{background:var(--card2);}
-  tr.detail-row td{background:var(--card2); padding:0;}
-  td.num, th.num{text-align:right;}
-  .pill{display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; background:rgba(27,175,122,.12); color:#0f7a54;}
-  .pill.warn{background:rgba(227,73,72,.12); color:#b33;}
-  .caret{display:inline-block; margin-right:6px; transition:transform .15s; color:var(--muted); font-size:11px;}
-  .caret.open{transform:rotate(90deg);}
-  .subtable{width:100%; border-collapse:collapse;}
-  .subtable td{padding:8px 8px 8px 34px; border-bottom:1px solid var(--border); font-size:12.5px; color:var(--sub);}
-  .subtable td.num{text-align:right; color:var(--text);}
-  .footer-note{margin-top:36px; color:var(--muted); font-size:12px;}
-  .filter-bar{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:20px;}
-  .filter-bar > label{font-size:12px; color:var(--sub); text-transform:uppercase; letter-spacing:.04em;}
-  .filter-bar select{padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-size:13px; background:var(--card); color:var(--text);}
-  .ms{position:relative;}
-  .ms-btn{min-width:260px; max-width:420px; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:13px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:10px; text-align:left;}
-  .ms-btn span.lbl{overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-  .ms-panel{display:none; position:absolute; z-index:20; top:calc(100% + 4px); left:0; min-width:360px; max-width:520px; background:var(--card); border:1px solid var(--border); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.12); padding:8px;}
-  .ms-panel.open{display:block;}
-  .ms-actions{display:flex; gap:8px; padding:4px 6px 8px; border-bottom:1px solid var(--border); margin-bottom:6px;}
-  .ms-actions button{padding:4px 10px; border:1px solid var(--border); border-radius:6px; background:var(--card2); color:var(--text); font-size:12px; cursor:pointer;}
-  .ms-list{max-height:320px; overflow:auto;}
-  .ms-item{display:flex; align-items:center; gap:8px; padding:7px 6px; border-radius:6px; font-size:13px; cursor:pointer;}
-  .ms-item:hover{background:var(--card2);}
-  .ms-item .ms-name{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-  .ms-sub{padding-left:30px; font-size:12.5px; color:var(--sub);}
-  .ms-empty{padding:10px 6px; color:var(--muted); font-size:12px;}
-  .tab-btn{padding:8px 14px; border:none; background:none; color:var(--sub); font-size:13px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px;}
-  .tab-btn:hover{color:var(--text);}
-  .tab-btn.active{color:var(--blue); border-bottom-color:var(--blue); font-weight:500;}
-</style>
-</head>
-<body>
-<header>
-  <div>
-    <h1>LinkedIn Ads Optimization Dashboard</h1>
-    <p id="lastUpdated" style="color:var(--sub); font-size:12px; margin:4px 0 0;">Loading live data...</p>
-  </div>
-  <div class="date-controls">
-    <div class="presets">
-      <button data-preset="7" class="active">7d</button>
-      <button data-preset="30">30d</button>
-      <button data-preset="all">All</button>
-    </div>
-    <label>From</label><input type="date" id="fromDate">
-    <label>To</label><input type="date" id="toDate">
-    <div class="presets">
-      <button data-status="all">All campaigns</button>
-      <button data-status="active" class="active">Active only</button>
-    </div>
-  </div>
-</header>
-<div class="wrap">
 
-  <div id="dashboardBody">
-  <div class="filter-bar">
-    <label>Campaigns</label>
-    <div class="ms" id="campaignMs">
-      <button type="button" class="ms-btn" id="campaignBtn"><span class="lbl" id="campaignBtnLabel">All campaigns</span><span style="color:var(--muted); font-size:11px;">&#9662;</span></button>
-      <div class="ms-panel" id="campaignPanel">
-        <div class="ms-actions"><button type="button" id="msAll">Select all</button><button type="button" id="msNone">Clear</button></div>
-        <div class="ms-list" id="campaignList"></div>
-      </div>
-    </div>
-  </div>
-
-  <div class="kpis" id="kpis"></div>
-
-  <div class="section-title"><span>Trends</span></div>
-  <div class="card">
-    <div style="display:flex; gap:6px; margin-bottom:14px; border-bottom:1px solid var(--border); padding-bottom:0;">
-      <button class="tab-btn active" data-tab="leads">Leads</button>
-      <button class="tab-btn" data-tab="impr">Impressions</button>
-      <button class="tab-btn" data-tab="clicks">Clicks</button>
-      <button class="tab-btn" data-tab="ctr">CTR</button>
-      <button class="tab-btn" data-tab="cpc">CPC</button>
-      <button class="tab-btn" data-tab="spend">Spend</button>
-    </div>
-    <div class="tab-panel" data-panel="leads">
-      <div class="legend"><span><span class="dot" style="background:#1baf7a"></span>Leads</span></div>
-      <div class="chart-box"><canvas id="leadsTrendChart"></canvas></div>
-    </div>
-    <div class="tab-panel" data-panel="impr" style="display:none;">
-      <div class="legend"><span><span class="dot" style="background:#2a78d6"></span>Impressions</span></div>
-      <div class="chart-box"><canvas id="imprTrendChart"></canvas></div>
-    </div>
-    <div class="tab-panel" data-panel="clicks" style="display:none;">
-      <div class="legend"><span><span class="dot" style="background:#eb6834"></span>Clicks</span></div>
-      <div class="chart-box"><canvas id="clicksTrendChart"></canvas></div>
-    </div>
-    <div class="tab-panel" data-panel="cpc" style="display:none;">
-      <div class="legend"><span><span class="dot" style="background:#4a3aa7"></span>Avg CPC (Rs.)</span></div>
-      <div class="chart-box"><canvas id="cpcTrendChart"></canvas></div>
-    </div>
-    <div class="tab-panel" data-panel="ctr" style="display:none;">
-      <div class="legend"><span><span class="dot" style="background:#eb6834"></span>CTR (%)</span></div>
-      <div class="chart-box"><canvas id="ctrTrendChart"></canvas></div>
-    </div>
-    <div class="tab-panel" data-panel="spend" style="display:none;">
-      <div class="legend"><span><span class="dot" style="background:#2a78d6"></span>Spend (Rs.)</span></div>
-      <div class="chart-box"><canvas id="spendTrendChart"></canvas></div>
-    </div>
-  </div>
-
-  <div class="section-title">Campaign performance (click header to sort, click row for ad sets)</div>
-  <div class="card">
-    <table>
-      <thead><tr id="tableHead">
-        <th data-key="name">Campaign</th>
-        <th data-key="startDate">Start Date</th>
-        <th class="num" data-key="spend">Spend (Rs.)</th>
-        <th class="num" data-key="impr">Impressions</th>
-        <th class="num" data-key="clicks">Clicks</th>
-        <th class="num" data-key="ctr">CTR</th>
-        <th class="num" data-key="cpc">Avg CPC</th>
-        <th class="num" data-key="leads">Leads</th>
-        <th class="num" data-key="cpl">Cost/Lead</th>
-      </tr></thead>
-      <tbody id="groupTable"></tbody>
-    </table>
-    <div id="emptyState" class="footer-note" style="display:none; text-align:center; padding:30px;">No data for the selected filters.</div>
-  </div>
-
-  <p class="footer-note" id="footerNote"></p>
-  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-08. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
-  </div>
-</div>
-
-<script>
-// Connects directly to your Google Apps Script Web App - update this URL if you redeploy the script
-const API_URL = 'https://script.google.com/macros/s/AKfycbyrUMBY29hVRSLUQk6NKVYf7dmApQVXMIay-emrmAVM0k9_GlwL5t7bE8FX7n_VksTo/exec';
-let rawRows = [];
-let statusTriples = []; // [date, campaign, status][] -- full history, filtered by date range at render time
-let campaignStatusLive = {}; // status computed from full dataset (used for dropdown label only)
-
-function computeLatestStatus(triples){
-  // triples: [date, campaign, status][] -- picks the status from each campaign's most recent date within the given triples
-  const normalize = (s) => {
-    const clean = String(s || '').trim().toLowerCase();
-    if (clean === 'paused') return 'Paused';
-    if (clean === 'active') return 'Active';
-    return clean ? (clean.charAt(0).toUpperCase() + clean.slice(1)) : 'Active';
-  };
-  const latest = {}; // campaign -> {date, status}
-  triples.forEach(([date, campaign, status]) => {
-    if (!campaign || campaign.trim().toLowerCase() === 'campaign name') return; // skip stray header rows pasted mid-sheet
-    if (!latest[campaign] || date > latest[campaign].date){
-      latest[campaign] = { date, status: normalize(status) };
-    }
-  });
-  const result = {};
-  Object.keys(latest).forEach(c => { result[c] = latest[c].status; });
-  return result;
-}
-
-async function loadData(url){
-  document.getElementById('lastUpdated').textContent = 'Loading live data...';
-  try {
-    const res = await fetch(url);
-    const json = await res.json();
-    rawRows = json.rows.filter(r => r.campaign && r.campaign.trim().toLowerCase() !== 'campaign name').map(r => [r.date, r.campaign, r.adset, r.clicks, r.spend, r.impressions, r.leads, r.conversions]);
-    statusTriples = json.rows.map(r => [r.date, r.campaign, r.status]);
-    campaignStatusLive = computeLatestStatus(statusTriples);
-    document.getElementById('lastUpdated').textContent = 'Live - last refreshed ' + new Date(json.generated_at).toLocaleString();
-    initDashboard();
-  } catch (err) {
-    document.getElementById('lastUpdated').textContent = 'Could not load live data - check that the Apps Script is deployed and the sheet has data.';
-    console.error(err);
-  }
-}
-
-const palette = ['#2a78d6','#eb6834','#1baf7a','#c98500','#d55181','#4a3aa7','#e34948','#008300'];
-let spendTrendChart, ctrTrendChart, cpcTrendChart, leadsTrendChart, imprTrendChart, clicksTrendChart;
-let sortKey = 'spend', sortDir = -1;
-let statusFilter = 'active';
-let minDate, maxDate;
-const SEP = '\u0001';
-let selectedKeys = null; // null = everything in the current list; otherwise a Set of 'campaign<SEP>adset' keys
-let currentCampaignList = [];
-let currentAdsets = {}; // campaign -> [ad sets] (in range, passing status filter)
-
-const campaignStatus = {};
-
-function initDashboard(){
-const allDates = rawRows.map(r=>r[0]).sort();
-minDate = allDates[0]; maxDate = allDates[allDates.length-1];
-document.getElementById('fromDate').value = minDate;
-document.getElementById('toDate').value = maxDate;
-
-for (const k in campaignStatus) delete campaignStatus[k];
-Object.assign(campaignStatus, campaignStatusLive);
-
-selectedKeys = null;
-const escHtml = (t) => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-const allKeys = () => currentCampaignList.flatMap(c => currentAdsets[c].map(a => c + SEP + a));
-
-function renderCampaignPanel(){
-  const list = document.getElementById('campaignList');
-  const key = currentCampaignList.map(c => c + '|' + (campaignStatus[c] || 'Active') + '|' + currentAdsets[c].join(',')).join('\n');
-  if (list.dataset.key !== key){
-    list.dataset.key = key;
-    list.innerHTML = currentCampaignList.map(c=>{
-      const st = campaignStatus[c] || 'Active';
-      const pill = st === 'Paused' ? '<span class="pill warn">Paused</span>' : '<span class="pill">Active</span>';
-      const adsets = currentAdsets[c];
-      const head = `<label class="ms-item"><input type="checkbox" data-camp="${escHtml(c)}"><span class="ms-name" title="${escHtml(c)}">${escHtml(c)}</span>${pill}</label>`;
-      const subs = adsets.length > 1 ? adsets.map(a =>
-        `<label class="ms-item ms-sub"><input type="checkbox" data-camp="${escHtml(c)}" data-adset="${escHtml(a)}"><span class="ms-name" title="${escHtml(a)}">${escHtml(a)}</span></label>`).join('') : '';
-      return head + subs;
-    }).join('') || '<div class="ms-empty">No campaigns in this range</div>';
-  }
-  list.querySelectorAll('input[type=checkbox]').forEach(cb=>{
-    const c = cb.dataset.camp;
-    if (cb.dataset.adset !== undefined){
-      cb.checked = !selectedKeys || selectedKeys.has(c + SEP + cb.dataset.adset);
-    } else {
-      const keys = currentAdsets[c].map(a => c + SEP + a);
-      const n = selectedKeys ? keys.filter(k => selectedKeys.has(k)).length : keys.length;
-      cb.checked = n === keys.length;
-      cb.indeterminate = n > 0 && n < keys.length;
-    }
-  });
-  const nCamp = currentCampaignList.length;
-  let label;
-  if (!selectedKeys) label = `All campaigns (${nCamp})`;
-  else {
-    const touched = currentCampaignList.filter(c => currentAdsets[c].some(a => selectedKeys.has(c + SEP + a)));
-    if (touched.length === 0) label = 'No campaigns selected';
-    else if (touched.length === 1){
-      const c = touched[0];
-      const k = currentAdsets[c].filter(a => selectedKeys.has(c + SEP + a)).length;
-      label = k === currentAdsets[c].length ? c : `${c} (${k} of ${currentAdsets[c].length} ad sets)`;
-    } else label = `${touched.length} of ${nCamp} campaigns`;
-  }
-  document.getElementById('campaignBtnLabel').textContent = label;
-}
-
-function getFiltered(){
-  const from = document.getElementById('fromDate').value;
-  const to = document.getElementById('toDate').value;
-  let rows = rawRows.filter(r => r[0] >= from && r[0] <= to);
-  if (statusFilter === 'active'){
-    rows = rows.filter(r => (campaignStatus[r[1]] || 'Active') !== 'Paused');
-  }
-  if (selectedKeys){
-    rows = rows.filter(r => selectedKeys.has(r[1] + SEP + r[2]));
-  }
-  return rows;
-}
-
-function render(){
-  // Recompute campaign status using only the currently-selected date range (must happen before getFiltered(),
-  // since the Active-only filter depends on campaignStatus)
-  const from = document.getElementById('fromDate').value;
-  const to = document.getElementById('toDate').value;
-  for (const k in campaignStatus) delete campaignStatus[k];
-  Object.assign(campaignStatus, computeLatestStatus(
-    statusTriples.filter(([d]) => d >= from && d <= to)
-  ));
-
-  // Campaign list: campaigns with data in range that pass the status filter. Active first, then Paused.
-  const inRange = rawRows.filter(r => r[0] >= from && r[0] <= to)
-    .filter(r => statusFilter !== 'active' || (campaignStatus[r[1]] || 'Active') !== 'Paused');
-  const adsetMap = {};
-  inRange.forEach(r => { (adsetMap[r[1]] = adsetMap[r[1]] || new Set()).add(r[2]); });
-  const names = Object.keys(adsetMap);
-  const isPaused = (c) => (campaignStatus[c] || 'Active') === 'Paused' ? 1 : 0;
-  names.sort((a,b) => isPaused(a) - isPaused(b) || a.localeCompare(b));
-  currentCampaignList = names;
-  currentAdsets = {};
-  names.forEach(c => { currentAdsets[c] = [...adsetMap[c]].sort((x,y)=>String(x).localeCompare(String(y))); });
-  if (selectedKeys){
-    const valid = new Set(allKeys());
-    const before = selectedKeys.size;
-    selectedKeys = new Set([...selectedKeys].filter(k => valid.has(k)));
-    if (selectedKeys.size === valid.size || (before > 0 && selectedKeys.size === 0)) selectedKeys = null;
-  }
-  renderCampaignPanel();
-
-  const rows = getFiltered();
-  const groupTable = document.getElementById('groupTable');
-  const emptyState = document.getElementById('emptyState');
-  if (rows.length === 0){
-    document.getElementById('kpis').innerHTML = '';
-    groupTable.innerHTML = '';
-    emptyState.style.display = 'block';
-    [spendTrendChart,ctrTrendChart,cpcTrendChart,leadsTrendChart,imprTrendChart,clicksTrendChart].forEach(c=>c&&c.destroy());
-    return;
-  }
-  emptyState.style.display = 'none';
-
-  let totSpend=0, totClicks=0, totImpr=0, totLeads=0, totConv=0;
-  rows.forEach(r=>{totSpend+=r[4]; totClicks+=r[3]; totImpr+=r[5]; totLeads+=r[6]; totConv+=r[7];});
-  const avgCpc = totClicks>0 ? totSpend/totClicks : 0;
-  const costPerLead = totLeads>0 ? totSpend/totLeads : null;
-  const kpiData = [
-    ["Total spend", "Rs." + Math.round(totSpend).toLocaleString('en-IN')],
-    ["Avg CTR", totImpr>0 ? (totClicks/totImpr*100).toFixed(2) + "%" : "0%"],
-    ["Avg CPC", "Rs." + avgCpc.toFixed(2)],
-    ["Leads", totLeads],
-    ["Cost per Lead", costPerLead===null ? "&mdash;" : "Rs." + Math.round(costPerLead).toLocaleString('en-IN')]
-  ];
-  document.getElementById('kpis').innerHTML = kpiData.map(k =>
-    `<div class="kpi"><p class="label">${k[0]}</p><p class="value">${k[1]}</p></div>`).join('');
-
-  // ---- Group by campaign (respects date range, status and campaign selection) ----
-  // Built and rendered BEFORE charts, so a chart failure can never block the table/status from updating.
-  const groups = {};
-  rows.forEach(r=>{
-    const g = r[1];
-    if(!groups[g]) groups[g] = {spend:0, clicks:0, impr:0, leads:0, conv:0, startDate:r[0], adsets:{}};
-    groups[g].spend += r[4]; groups[g].clicks += r[3]; groups[g].impr += r[5]; groups[g].leads += r[6]; groups[g].conv += r[7];
-    if (r[0] < groups[g].startDate) groups[g].startDate = r[0];
-    if(!groups[g].adsets[r[2]]) groups[g].adsets[r[2]] = {spend:0, clicks:0, impr:0, leads:0, conv:0, startDate:r[0]};
-    const a = groups[g].adsets[r[2]];
-    a.spend += r[4]; a.clicks += r[3]; a.impr += r[5]; a.leads += r[6]; a.conv += r[7];
-    if (r[0] < a.startDate) a.startDate = r[0];
-  });
-
-  let groupList = Object.entries(groups).map(([name,d])=>({
-    name, adsets:Object.keys(d.adsets).length, spend:d.spend, clicks:d.clicks, impr:d.impr,
-    startDate: d.startDate,
-    ctr: d.impr>0 ? d.clicks/d.impr*100 : 0,
-    cpc: d.clicks>0 ? d.spend/d.clicks : 0,
-    conv: d.conv, leads: d.leads,
-    cpl: d.leads>0 ? d.spend/d.leads : null,
-    _raw:d
+  const output = ContentService.createTextOutput(JSON.stringify({
+    generated_at: new Date().toISOString(),
+    rows: rows
   }));
-
-  groupList.sort((a,b)=>{
-    const pa = isPaused(a.name), pb = isPaused(b.name);
-    if (pa !== pb) return pa - pb; // Active campaigns first, Paused after
-    let av=a[sortKey], bv=b[sortKey];
-    if (av===null) av = -Infinity; if (bv===null) bv = -Infinity;
-    if (typeof av==='string') return sortDir * av.localeCompare(bv);
-    return sortDir * (av-bv);
-  });
-
-  groupTable.innerHTML = groupList.map((g,i)=>{
-    const cplDisplay = g.cpl===null ? '&mdash;' : 'Rs.' + Math.round(g.cpl).toLocaleString('en-IN');
-    const st = campaignStatus[g.name] || 'Active';
-    const statusBadge = st === 'Paused'
-      ? '<span class="pill warn" style="margin-left:6px;">Paused</span>'
-      : '<span class="pill" style="margin-left:6px;">Active</span>';
-    const drillable = g.adsets > 1;
-    const nameCell = drillable
-      ? `<span class="caret">&#9656;</span>${g.name}${statusBadge}`
-      : `<span style="display:inline-block; width:17px;"></span>${g.name}${statusBadge}`;
-    const groupRow = `<tr class="group-row" data-group="${g.name}" data-drillable="${drillable}" style="cursor:${drillable?'pointer':'default'};"><td>${nameCell}</td>
-    <td>${g.startDate}</td>
-    <td class="num">Rs.${Math.round(g.spend).toLocaleString('en-IN')}</td>
-    <td class="num">${g.impr.toLocaleString('en-IN')}</td>
-    <td class="num">${g.clicks.toLocaleString('en-IN')}</td>
-    <td class="num">${g.ctr.toFixed(2)}%</td>
-    <td class="num">Rs.${g.cpc.toFixed(2)}</td>
-    <td class="num">${g.leads > 0 ? '<span class="pill">'+g.leads+'</span>' : g.leads}</td>
-    <td class="num">${cplDisplay}</td></tr>`;
-
-    if (!drillable) return groupRow;
-
-    const adsets = groups[g.name].adsets;
-    const adsetRows = Object.entries(adsets).sort((a,b)=>b[1].spend-a[1].spend).map(([name,a])=>{
-      const actr = a.impr>0 ? (a.clicks/a.impr*100).toFixed(2) : '0.00';
-      const acpc = a.clicks>0 ? (a.spend/a.clicks).toFixed(2) : '0.00';
-      const acpl = a.leads>0 ? Math.round(a.spend/a.leads).toLocaleString('en-IN') : '&mdash;';
-      return `<tr class="adset-row" data-detail-group="${g.name}" style="display:none; background:var(--card2);">
-      <td style="padding-left:34px; color:var(--sub); font-size:12.5px;">${name}</td>
-      <td style="color:var(--sub); font-size:12.5px;">${a.startDate}</td>
-      <td class="num" style="font-size:12.5px;">Rs.${Math.round(a.spend).toLocaleString('en-IN')}</td>
-      <td class="num" style="font-size:12.5px;">${a.impr.toLocaleString('en-IN')}</td>
-      <td class="num" style="font-size:12.5px;">${a.clicks.toLocaleString('en-IN')}</td>
-      <td class="num" style="font-size:12.5px;">${actr}%</td>
-      <td class="num" style="font-size:12.5px;">Rs.${acpc}</td>
-      <td class="num" style="font-size:12.5px;">${a.leads}</td>
-      <td class="num" style="font-size:12.5px;">${a.leads>0?'Rs.'+acpl:'&mdash;'}</td></tr>`;
-    }).join('');
-    return groupRow + adsetRows;
-  }).join('');
-
-  document.querySelectorAll('th[data-key]').forEach(th=>{
-    th.classList.toggle('sorted', th.dataset.key===sortKey);
-  });
-
-  document.querySelectorAll('.group-row').forEach((row) => {
-    if (row.dataset.drillable !== 'true') return;
-    row.addEventListener('click', () => {
-      const detailRows = document.querySelectorAll(`.adset-row[data-detail-group="${CSS.escape(row.dataset.group)}"]`);
-      const caret = row.querySelector('.caret');
-      const isOpen = detailRows.length && detailRows[0].style.display !== 'none';
-      document.querySelectorAll('.adset-row').forEach(r => r.style.display = 'none');
-      document.querySelectorAll('.caret').forEach(c => c.classList.remove('open'));
-      if (!isOpen) {
-        detailRows.forEach(r => r.style.display = 'table-row');
-        caret.classList.add('open');
-      }
-    });
-  });
-
-  document.getElementById('footerNote').textContent =
-    `Showing ${document.getElementById('fromDate').value} to ${document.getElementById('toDate').value} · ${rows.length} rows · sorted by ${sortKey}`;
-
-  // ---- Charts (wrapped so a chart failure can never block the table/status above) ----
-  try {
-
-  // ---- Trend charts (same filtered rows as KPIs and table) ----
-  const trows = rows;
-  const byDate = {};
-  trows.forEach(r=>{
-    const d = r[0];
-    if(!byDate[d]) byDate[d] = {spend:0, clicks:0, impr:0, leads:0, conv:0};
-    byDate[d].spend += r[4]; byDate[d].clicks += r[3]; byDate[d].impr += r[5]; byDate[d].leads += r[6]; byDate[d].conv += r[7];
-  });
-  const dates = Object.keys(byDate).sort();
-  const spendSeries = dates.map(d=>Math.round(byDate[d].spend));
-  const ctrSeries = dates.map(d=> byDate[d].impr>0 ? +(byDate[d].clicks/byDate[d].impr*100).toFixed(2) : 0);
-  const cpcSeries = dates.map(d=> byDate[d].clicks>0 ? +(byDate[d].spend/byDate[d].clicks).toFixed(2) : 0);
-  const leadsSeries = dates.map(d=>byDate[d].leads);
-  const convSeries = dates.map(d=>byDate[d].conv);
-  const imprSeries = dates.map(d=>byDate[d].impr);
-  const clicksSeries = dates.map(d=>byDate[d].clicks);
-  const labels = dates.map(d=>d.slice(5));
-
-  if (spendTrendChart) spendTrendChart.destroy();
-  spendTrendChart = new Chart(document.getElementById('spendTrendChart'), {
-    type:'line',
-    data: { labels, datasets:[{ label:'Spend', data: spendSeries, borderColor:'#2a78d6', backgroundColor:'#2a78d6', borderWidth:2, pointRadius:0, tension:0.2 }] },
-    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
-      scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:9}}, grid:{display:false} }, y:{ ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} } } }
-  });
-
-  if (ctrTrendChart) ctrTrendChart.destroy();
-  ctrTrendChart = new Chart(document.getElementById('ctrTrendChart'), {
-    type:'line',
-    data: { labels, datasets:[{ label:'CTR', data: ctrSeries, borderColor:'#eb6834', backgroundColor:'#eb6834', borderWidth:2, pointRadius:0, tension:0.2 }] },
-    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
-      scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:9}}, grid:{display:false} }, y:{ ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} } } }
-  });
-
-  if (cpcTrendChart) cpcTrendChart.destroy();
-  cpcTrendChart = new Chart(document.getElementById('cpcTrendChart'), {
-    type:'line',
-    data: { labels, datasets:[{ label:'CPC', data: cpcSeries, borderColor:'#4a3aa7', backgroundColor:'#4a3aa7', borderWidth:2, pointRadius:0, tension:0.2 }] },
-    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
-      scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:9}}, grid:{display:false} }, y:{ ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} } } }
-  });
-
-  if (leadsTrendChart) leadsTrendChart.destroy();
-  leadsTrendChart = new Chart(document.getElementById('leadsTrendChart'), {
-    type:'bar',
-    data: { labels, datasets:[{ label:'Leads', data: leadsSeries, backgroundColor:'#1baf7a', borderRadius:4 }] },
-    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
-      scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:9}}, grid:{display:false} }, y:{ ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} } } }
-  });
-
-  if (imprTrendChart) imprTrendChart.destroy();
-  imprTrendChart = new Chart(document.getElementById('imprTrendChart'), {
-    type:'line',
-    data: { labels, datasets:[{ label:'Impressions', data: imprSeries, borderColor:'#2a78d6', backgroundColor:'#2a78d6', borderWidth:2, pointRadius:0, tension:0.2 }] },
-    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
-      scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:9}}, grid:{display:false} }, y:{ ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} } } }
-  });
-
-  if (clicksTrendChart) clicksTrendChart.destroy();
-  clicksTrendChart = new Chart(document.getElementById('clicksTrendChart'), {
-    type:'line',
-    data: { labels, datasets:[{ label:'Clicks', data: clicksSeries, borderColor:'#eb6834', backgroundColor:'#eb6834', borderWidth:2, pointRadius:0, tension:0.2 }] },
-    options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
-      scales:{ x:{ ticks:{maxRotation:45, autoSkip:true, color:'#9aa1ad', font:{size:9}}, grid:{display:false} }, y:{ ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'} } } }
-  });
-
-  } catch (chartErr) {
-    console.error('Chart rendering failed (table and status above are unaffected):', chartErr);
-  }
+  output.setMimeType(ContentService.MimeType.JSON);
+  return output;
 }
 
-if (!window.__pdvListenersBound) {
-window.__pdvListenersBound = true;
-
-document.querySelectorAll('th[data-key]').forEach(th=>{
-  th.addEventListener('click', ()=>{
-    const key = th.dataset.key;
-    if (key==='name'||key==='startDate') { sortDir = sortKey===key ? -sortDir : 1; }
-    else { sortDir = sortKey===key ? -sortDir : -1; }
-    sortKey = key;
-    window.__pdvRender();
-  });
-});
-
-document.querySelectorAll('.presets button').forEach(b=>{
-  if (b.dataset.status){
-    b.addEventListener('click', () => {
-      document.querySelectorAll('[data-status]').forEach(x=>x.classList.remove('active'));
-      b.classList.add('active');
-      statusFilter = b.dataset.status;
-      window.__pdvRender();
-    });
+function normalizeDate(val) {
+  // Handles both real Date objects (Sheets auto-converts) and text like "6/4/2026" or "06-04-2026"
+  if (Object.prototype.toString.call(val) === '[object Date]') {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
   }
-});
-document.querySelectorAll('.presets button').forEach(b=>{
-  if (b.dataset.preset) b.addEventListener('click', () => window.__pdvSetPreset(b.dataset.preset === 'all' ? 'all' : Number(b.dataset.preset)));
-});
-document.getElementById('fromDate').addEventListener('change', () => {
-  document.querySelectorAll('.presets button[data-preset]').forEach(b=>b.classList.remove('active'));
-  window.__pdvRender();
-});
-document.getElementById('toDate').addEventListener('change', () => {
-  document.querySelectorAll('.presets button[data-preset]').forEach(b=>b.classList.remove('active'));
-  window.__pdvRender();
-});
-
-document.getElementById('campaignBtn').addEventListener('click', (e)=>{
-  e.stopPropagation();
-  document.getElementById('campaignPanel').classList.toggle('open');
-});
-document.addEventListener('click', (e)=>{
-  if (!e.target.closest('#campaignMs')) document.getElementById('campaignPanel').classList.remove('open');
-});
-document.getElementById('campaignList').addEventListener('change', (e)=>{
-  const cb = e.target.closest('input[type=checkbox]');
-  if (!cb) return;
-  const SEPK = '\u0001';
-  const c = cb.dataset.camp;
-  if (selectedKeys === null){
-    selectedKeys = new Set(currentCampaignList.flatMap(x => currentAdsets[x].map(a => x + SEPK + a)));
-  }
-  const keys = cb.dataset.adset !== undefined ? [c + SEPK + cb.dataset.adset] : currentAdsets[c].map(a => c + SEPK + a);
-  keys.forEach(k => { if (cb.checked) selectedKeys.add(k); else selectedKeys.delete(k); });
-  const total = currentCampaignList.reduce((n,x)=>n+currentAdsets[x].length,0);
-  if (selectedKeys.size === total) selectedKeys = null;
-  window.__pdvRender();
-});
-document.getElementById('msAll').addEventListener('click', ()=>{ selectedKeys = null; window.__pdvRender(); });
-document.getElementById('msNone').addEventListener('click', ()=>{ selectedKeys = new Set(); window.__pdvRender(); });
-
-document.querySelectorAll('.tab-btn').forEach(btn=>{
-  btn.addEventListener('click', ()=>{
-    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
-    document.querySelectorAll('.tab-panel').forEach(p=>p.style.display='none');
-    btn.classList.add('active');
-    document.querySelector(`.tab-panel[data-panel="${btn.dataset.tab}"]`).style.display='';
-  });
-});
-
-} // end listener guard
-
-// Reset status filter to a known state each time new data loads
-statusFilter = 'active';
-document.querySelectorAll('[data-status]').forEach(x=>x.classList.remove('active'));
-const activeBtn = document.querySelector('.presets button[data-status="active"]');
-if (activeBtn) activeBtn.classList.add('active');
-
-function setPreset(days){
-  document.querySelectorAll('.presets button[data-preset]').forEach(b=>b.classList.remove('active'));
-  if (days === 'all'){
-    document.getElementById('fromDate').value = minDate;
-    document.getElementById('toDate').value = maxDate;
-    document.querySelector('[data-preset="all"]').classList.add('active');
-  } else {
-    const to = new Date(maxDate);
-    const from = new Date(to);
-    from.setDate(from.getDate() - days + 1);
-    document.getElementById('fromDate').value = from.toISOString().slice(0,10);
-    document.getElementById('toDate').value = to.toISOString().slice(0,10);
-    document.querySelector(`[data-preset="${days}"]`).classList.add('active');
-  }
-  render();
+  const s = String(val).trim();
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return `${m[3]}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`;
+  m = s.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  if (m) return `${m[3]}-${m[1]}-${m[2]}`;
+  return null;
 }
-window.__pdvRender = render;
-window.__pdvSetPreset = setPreset;
-
-setPreset(7); // default view: last 7 days, Active campaigns only
-} // end initDashboard
-
-loadData(API_URL);
-</script>
-</body>
-</html>
