@@ -69,6 +69,17 @@
   .tab-btn{padding:8px 14px; border:none; background:none; color:var(--sub); font-size:13px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px;}
   .tab-btn:hover{color:var(--text);}
   .tab-btn.active{color:var(--blue); border-bottom-color:var(--blue); font-weight:500;}
+  .views{display:flex; gap:4px; margin-bottom:22px; border-bottom:1px solid var(--border);}
+  .view-btn{padding:10px 18px; border:none; background:none; color:var(--sub); font-size:14px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px;}
+  .view-btn:hover{color:var(--text);}
+  .view-btn.active{color:var(--blue); border-bottom-color:var(--blue); font-weight:600;}
+  .funnel-row{display:grid; grid-template-columns:150px 1fr 120px; align-items:center; gap:12px; margin-bottom:10px; font-size:13px;}
+  .funnel-bar{height:26px; border-radius:6px; background:var(--card2); position:relative; overflow:hidden;}
+  .funnel-fill{height:100%; border-radius:6px;}
+  .funnel-val{text-align:right; font-variant-numeric:tabular-nums;}
+  .funnel-val small{color:var(--sub); margin-left:6px;}
+  .table-scroll{overflow-x:auto;}
+  .muted-note{color:var(--sub); font-size:12px; margin:0 0 12px;}
 </style>
 </head>
 <body>
@@ -93,6 +104,10 @@
 </header>
 <div class="wrap">
 
+  <div class="views">
+    <button class="view-btn active" data-view="perf">Ad performance</button>
+    <button class="view-btn" data-view="pipe">Leads pipeline</button>
+  </div>
   <div id="dashboardBody">
   <div class="filter-bar">
     <label>Campaigns</label>
@@ -105,6 +120,7 @@
     </div>
   </div>
 
+  <div id="perfView">
   <div class="kpis" id="kpis"></div>
 
   <div class="section-title"><span>Trends</span></div>
@@ -161,9 +177,50 @@
     </table>
     <div id="emptyState" class="footer-note" style="display:none; text-align:center; padding:30px;">No data for the selected filters.</div>
   </div>
+  </div><!-- /perfView -->
+
+  <div id="pipeView" style="display:none;">
+    <p class="muted-note" id="pipeStatus">Loading lead pipeline...</p>
+    <div class="kpis" id="pipeKpis"></div>
+    <div class="grid2">
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">Funnel</div>
+        <div id="funnel"></div>
+      </div>
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">Lead status</div>
+        <div class="chart-box"><canvas id="statusChart"></canvas></div>
+      </div>
+    </div>
+    <div class="section-title">Weekly leads and positive responses</div>
+    <div class="card"><div class="chart-box"><canvas id="pipeTrendChart"></canvas></div></div>
+    <div class="section-title">By lead gen form (click header to sort)</div>
+    <div class="card table-scroll">
+      <table>
+        <thead><tr id="pipeHead">
+          <th data-pkey="form">Form</th>
+          <th data-pkey="campaign">Campaign / Ad set</th>
+          <th class="num" data-pkey="spend">Spend (Rs.)</th>
+          <th class="num" data-pkey="leads">Leads</th>
+          <th class="num" data-pkey="called">Called</th>
+          <th class="num" data-pkey="coverage">Call coverage</th>
+          <th class="num" data-pkey="positive">Positive</th>
+          <th class="num" data-pkey="meeting">Meetings</th>
+          <th class="num" data-pkey="following">Following up</th>
+          <th class="num" data-pkey="noresp">No response</th>
+          <th class="num" data-pkey="notint">Not interested</th>
+          <th class="num" data-pkey="cpl">Cost/Lead</th>
+          <th class="num" data-pkey="cpp">Cost/Positive</th>
+        </tr></thead>
+        <tbody id="pipeTable"></tbody>
+      </table>
+      <div id="pipeEmpty" class="footer-note" style="display:none; text-align:center; padding:30px;">No leads for the selected filters.</div>
+    </div>
+    <p class="footer-note" id="pipeFooter"></p>
+  </div><!-- /pipeView -->
 
   <p class="footer-note" id="footerNote"></p>
-  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-08. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
+  <p class="footer-note" style="color:var(--muted); font-size:11px;">Build: 2026-12-28. If a fix doesn't seem to apply, hard-refresh this page (Ctrl+Shift+R / Cmd+Shift+R) to bypass the browser cache.</p>
   </div>
 </div>
 
@@ -199,7 +256,7 @@ async function loadData(url){
   try {
     const res = await fetch(url);
     const json = await res.json();
-    rawRows = json.rows.filter(r => r.campaign && r.campaign.trim().toLowerCase() !== 'campaign name').map(r => [r.date, r.campaign, r.adset, r.clicks, r.spend, r.impressions, r.leads, r.conversions, r.campaignStart || '', r.adsetStart || '']);
+    rawRows = json.rows.filter(r => r.campaign && r.campaign.trim().toLowerCase() !== 'campaign name').map(r => [r.date, r.campaign, r.adset, r.clicks, r.spend, r.impressions, r.leads, r.conversions, r.campaignStart || '', r.adsetStart || '', r.adsetId || '']);
     statusTriples = json.rows.map(r => [r.date, r.campaign, r.status]);
     campaignStatusLive = computeLatestStatus(statusTriples);
     document.getElementById('lastUpdated').textContent = 'Live - last refreshed ' + new Date(json.generated_at).toLocaleString();
@@ -605,14 +662,213 @@ function setPreset(days){
     document.querySelector(`[data-preset="${days}"]`).classList.add('active');
   }
   render();
+  renderPipeline();
 }
-window.__pdvRender = render;
+window.__pdvRender = () => { render(); renderPipeline(); };
 window.__pdvSetPreset = setPreset;
+window.__pdvGetFiltered = getFiltered;
 
 setPreset(7); // default view: last 7 days, Active campaigns only
 } // end initDashboard
 
+// ================= Leads pipeline =================
+let leadData = null, leadErr = null;
+let pipeSortKey = 'leads', pipeSortDir = -1;
+let statusChart, pipeTrendChart;
+
+async function loadLeads(url){
+  try {
+    const res = await fetch(url + '?type=leads');
+    const json = await res.json();
+    if (!json.leads) throw new Error('The Apps Script did not return leads. Redeploy it with the new code.');
+    leadData = json;
+  } catch (err) {
+    leadErr = err;
+    console.error(err);
+  }
+  renderPipeline();
+}
+
+function renderPipeline(){
+  const statusEl = document.getElementById('pipeStatus');
+  if (leadErr){ statusEl.textContent = 'Could not load leads: ' + leadErr.message; return; }
+  if (!leadData || !window.__pdvGetFiltered){ statusEl.textContent = 'Loading lead pipeline...'; return; }
+  statusEl.textContent = '';
+
+  const from = document.getElementById('fromDate').value;
+  const to = document.getElementById('toDate').value;
+  const SEPK = '\u0001';
+  const esc = (t) => String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const rs = (n) => 'Rs.' + Math.round(n).toLocaleString('en-IN');
+
+  // Latest campaign / ad set name per ad set ID (names change over time)
+  const nameById = {};
+  rawRows.forEach(r => { const id = r[10]; if (id && (!nameById[id] || r[0] >= nameById[id].date)) nameById[id] = {date:r[0], campaign:r[1], adset:r[2]}; });
+
+  const mapByForm = {};
+  leadData.formMap.forEach(m => { mapByForm[m.form.toLowerCase()] = m; });
+  const mappedIds = new Set(leadData.formMap.map(m => m.adsetId).filter(Boolean));
+
+  // Ad rows already filtered by date, Active-only and campaign selection
+  const adRows = window.__pdvGetFiltered();
+  const spendById = {};
+  const idsInView = new Set();
+  adRows.forEach(r => { const id = r[10]; if (!id) return; idsInView.add(id); spendById[id] = (spendById[id] || 0) + r[4]; });
+
+  const isPausedCamp = (c) => (campaignStatus[c] || campaignStatusLive[c] || 'Active') === 'Paused';
+
+  const leads = leadData.leads.filter(l => l.date && l.date >= from && l.date <= to).filter(l => {
+    const m = mapByForm[l.form.toLowerCase()];
+    const id = m && m.adsetId;
+    if (selectedKeys) return !!id && idsInView.has(id);
+    if (statusFilter !== 'active') return true;
+    if (!id) return false;
+    const camp = (nameById[id] && nameById[id].campaign) || m.campaign;
+    return !isPausedCamp(camp);
+  });
+  const undated = leadData.leads.filter(l => !l.date).length;
+
+  const isPositive = (l) => l.status === 'Interested' || l.meeting;
+  const isNotInt = (l) => l.status === 'Not Interested' || l.notInterested;
+
+  // ---- per form ----
+  const forms = {};
+  leads.forEach(l => {
+    const m = mapByForm[l.form.toLowerCase()] || {form:l.form, adsetId:'', campaign:'', adset:''};
+    const k = m.form;
+    if (!forms[k]) {
+      const nm = nameById[m.adsetId] || {};
+      forms[k] = {form:k, adsetId:m.adsetId, campaign:nm.campaign || m.campaign || 'Not mapped', adset:nm.adset || m.adset || '',
+        leads:0, called:0, positive:0, meeting:0, following:0, noresp:0, notint:0};
+    }
+    const f = forms[k];
+    f.leads++; if (l.called) f.called++; if (isPositive(l)) f.positive++; if (l.meeting) f.meeting++;
+    if (l.status === 'Following Up') f.following++; if (l.status === 'No Response') f.noresp++; if (isNotInt(l)) f.notint++;
+  });
+  // Mapped forms with spend in view but no leads still deserve a row
+  leadData.formMap.forEach(m => {
+    if (m.adsetId && spendById[m.adsetId] && !forms[m.form]) {
+      const nm = nameById[m.adsetId] || {};
+      forms[m.form] = {form:m.form, adsetId:m.adsetId, campaign:nm.campaign || m.campaign, adset:nm.adset || m.adset,
+        leads:0, called:0, positive:0, meeting:0, following:0, noresp:0, notint:0};
+    }
+  });
+  const list = Object.values(forms).map(f => {
+    f.spend = f.adsetId ? (spendById[f.adsetId] || 0) : 0;
+    f.coverage = f.leads ? f.called / f.leads : 0;
+    f.cpl = f.leads && f.spend ? f.spend / f.leads : null;
+    f.cpp = f.positive && f.spend ? f.spend / f.positive : null;
+    return f;
+  });
+
+  const tot = {leads:leads.length, whatsapp:0, called:0, positive:0, meeting:0, demo:0, poc:0, sale:0};
+  leads.forEach(l => { if (l.whatsapp) tot.whatsapp++; if (l.called) tot.called++; if (isPositive(l)) tot.positive++;
+    if (l.meeting) tot.meeting++; if (l.demo) tot.demo++; if (l.poc) tot.poc++; if (l.sale) tot.sale++; });
+  let spend = 0;
+  Object.keys(spendById).forEach(id => { if (mappedIds.has(id)) spend += spendById[id]; });
+
+  const kpi = [
+    ['Lead gen spend', rs(spend)],
+    ['Leads', tot.leads.toLocaleString('en-IN')],
+    ['Called', tot.called + (tot.leads ? ` <small style="font-size:13px; color:var(--sub);">${Math.round(tot.called/tot.leads*100)}%</small>` : '')],
+    ['Positive responses', tot.positive],
+    ['Meetings booked', tot.meeting],
+    ['Cost per lead', tot.leads && spend ? rs(spend/tot.leads) : '&mdash;'],
+    ['Cost per positive', tot.positive && spend ? rs(spend/tot.positive) : '&mdash;']
+  ];
+  document.getElementById('pipeKpis').innerHTML = kpi.map(k => `<div class="kpi"><p class="label">${k[0]}</p><p class="value">${k[1]}</p></div>`).join('');
+
+  const stages = [['Leads',tot.leads,'#2a78d6'],['WhatsApp shared',tot.whatsapp,'#4a3aa7'],['Called',tot.called,'#eb6834'],
+    ['Positive responses',tot.positive,'#1baf7a'],['Meetings',tot.meeting,'#c98500'],['Demo',tot.demo,'#d55181'],['POC',tot.poc,'#e34948'],['Sale',tot.sale,'#008300']];
+  const maxV = Math.max(1, tot.leads);
+  document.getElementById('funnel').innerHTML = stages.map(([n,v,c]) => {
+    const pct = tot.leads ? (v/tot.leads*100) : 0;
+    return `<div class="funnel-row"><span>${n}</span><div class="funnel-bar"><div class="funnel-fill" style="width:${Math.max(v?1.5:0, v/maxV*100)}%; background:${c};"></div></div>
+      <span class="funnel-val">${v.toLocaleString('en-IN')}<small>${n==='Leads' ? '' : (pct < 1 && v ? pct.toFixed(1) : Math.round(pct)) + '%'}</small></span></div>`;
+  }).join('');
+
+  list.sort((a,b) => {
+    let av = a[pipeSortKey], bv = b[pipeSortKey];
+    if (av === null) av = -Infinity; if (bv === null) bv = -Infinity;
+    if (typeof av === 'string') return pipeSortDir * av.localeCompare(bv);
+    return pipeSortDir * (av - bv);
+  });
+  document.getElementById('pipeEmpty').style.display = list.length ? 'none' : 'block';
+  document.getElementById('pipeTable').innerHTML = list.map(f => `<tr>
+    <td>${esc(f.form)}</td>
+    <td>${esc(f.campaign)}${f.adset ? `<div style="color:var(--sub); font-size:12px;">${esc(f.adset)}</div>` : ''}</td>
+    <td class="num">${f.spend ? rs(f.spend) : '&mdash;'}</td>
+    <td class="num">${f.leads ? '<span class="pill">'+f.leads+'</span>' : 0}</td>
+    <td class="num">${f.called}</td>
+    <td class="num">${f.leads ? Math.round(f.coverage*100) + '%' : '&mdash;'}</td>
+    <td class="num">${f.positive}</td>
+    <td class="num">${f.meeting}</td>
+    <td class="num">${f.following}</td>
+    <td class="num">${f.noresp}</td>
+    <td class="num">${f.notint}</td>
+    <td class="num">${f.cpl === null ? '&mdash;' : rs(f.cpl)}</td>
+    <td class="num">${f.cpp === null ? '&mdash;' : rs(f.cpp)}</td></tr>`).join('');
+  document.querySelectorAll('th[data-pkey]').forEach(th => th.classList.toggle('sorted', th.dataset.pkey === pipeSortKey));
+
+  const unmapped = list.filter(f => !f.adsetId).map(f => f.form);
+  document.getElementById('pipeFooter').textContent =
+    `Leads dated ${from} to ${to}. Spend is LinkedIn spend for the same dates on the ad sets in the Form Map tab. ` +
+    `Positive = Overall Status is Interested, or a meeting is logged.` +
+    (unmapped.length ? ` Not mapped to an ad set: ${unmapped.join(', ')}.` : '') +
+    (undated ? ` ${undated} leads in the tracker have no date and are left out.` : '');
+
+  try {
+    const sc = {};
+    leads.forEach(l => { const s = l.status || 'No status yet'; sc[s] = (sc[s] || 0) + 1; });
+    const sEntries = Object.entries(sc).sort((a,b) => b[1]-a[1]);
+    const sColor = {'Interested':'#1baf7a','Meeting':'#c98500','Following Up':'#2a78d6','No Response':'#9aa1ad','Not Interested':'#e34948','No status yet':'#d0d4da'};
+    if (statusChart) statusChart.destroy();
+    statusChart = new Chart(document.getElementById('statusChart'), {
+      type:'bar',
+      data:{ labels:sEntries.map(e=>e[0]), datasets:[{ data:sEntries.map(e=>e[1]), backgroundColor:sEntries.map(e=>sColor[e[0]]||'#4a3aa7'), borderRadius:4 }] },
+      options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
+        scales:{ x:{ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'}}, y:{ticks:{color:'#6b7280'}, grid:{display:false}} } }
+    });
+
+    const wk = {};
+    const weekOf = (iso) => { const d = new Date(iso + 'T00:00:00'); const day = (d.getDay() + 6) % 7; d.setDate(d.getDate() - day);
+      return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); };
+    leads.forEach(l => { const w = weekOf(l.date); wk[w] = wk[w] || {leads:0, positive:0}; wk[w].leads++; if (isPositive(l)) wk[w].positive++; });
+    const weeks = Object.keys(wk).sort();
+    if (pipeTrendChart) pipeTrendChart.destroy();
+    pipeTrendChart = new Chart(document.getElementById('pipeTrendChart'), {
+      data:{ labels:weeks.map(w => 'Wk of ' + w.slice(5)), datasets:[
+        { type:'bar', label:'Leads', data:weeks.map(w=>wk[w].leads), backgroundColor:'#2a78d6', borderRadius:4, yAxisID:'y' },
+        { type:'line', label:'Positive responses', data:weeks.map(w=>wk[w].positive), borderColor:'#1baf7a', backgroundColor:'#1baf7a', borderWidth:2, pointRadius:3, tension:0.2, yAxisID:'y1' } ] },
+      options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:true, labels:{boxWidth:10, font:{size:11}}}},
+        scales:{ x:{ticks:{color:'#9aa1ad', font:{size:10}}, grid:{display:false}},
+          y:{position:'left', ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'}, title:{display:true, text:'Leads', color:'#9aa1ad'}},
+          y1:{position:'right', ticks:{color:'#9aa1ad', precision:0}, grid:{display:false}, title:{display:true, text:'Positive', color:'#9aa1ad'}} } }
+    });
+  } catch (e) { console.error('Pipeline chart failed:', e); }
+}
+
+document.querySelectorAll('th[data-pkey]').forEach(th => {
+  th.addEventListener('click', () => {
+    const k = th.dataset.pkey;
+    pipeSortDir = pipeSortKey === k ? -pipeSortDir : ((k === 'form' || k === 'campaign') ? 1 : -1);
+    pipeSortKey = k;
+    renderPipeline();
+  });
+});
+
+document.querySelectorAll('.view-btn').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.view-btn').forEach(x => x.classList.toggle('active', x === b));
+    const pipe = b.dataset.view === 'pipe';
+    document.getElementById('perfView').style.display = pipe ? 'none' : '';
+    document.getElementById('pipeView').style.display = pipe ? '' : 'none';
+    if (pipe) renderPipeline();
+  });
+});
+
 loadData(API_URL);
+loadLeads(API_URL);
 </script>
 </body>
 </html>
