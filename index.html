@@ -220,6 +220,18 @@
       </table>
       <div id="pipeEmpty" class="footer-note" style="display:none; text-align:center; padding:30px;">No leads for the selected filters.</div>
     </div>
+    <div class="section-title"><span>Positive responses and where they are now</span>
+      <span style="display:flex; gap:6px; align-items:center; font-size:12px; font-weight:400;" id="keyBox">
+        <input type="password" id="pipeKey" placeholder="Passcode to show names" style="padding:6px 10px; border:1px solid var(--border); border-radius:8px; font-size:12px;">
+        <button type="button" id="pipeKeyBtn" style="padding:6px 12px; border:1px solid var(--border); border-radius:8px; background:var(--card2); cursor:pointer; font-size:12px;">Unlock</button>
+      </span></div>
+    <div class="card table-scroll">
+      <p class="muted-note" id="posNote"></p>
+      <table>
+        <thead><tr id="posHead"></tr></thead>
+        <tbody id="posTable"></tbody>
+      </table>
+    </div>
     <p class="footer-note" id="pipeFooter"></p>
   </div><!-- /pipeView -->
 
@@ -681,8 +693,10 @@ let pipeSortKey = 'leads', pipeSortDir = -1;
 let statusChart, pipeTrendChart, seniorityChart;
 
 async function loadLeads(url){
+  leadErr = null;
   try {
-    const res = await fetch(url + '?type=leads');
+    const key = localStorage.getItem('pipelineKey') || '';
+    const res = await fetch(url + '?type=leads' + (key ? '&key=' + encodeURIComponent(key) : ''));
     const json = await res.json();
     if (json.error) throw new Error('the Apps Script hit an error: ' + json.error);
     if (!json.leads) throw new Error('the web app is still serving the old Apps Script code. In Apps Script, go to Deploy > Manage deployments, click the pencil on the deployment this dashboard uses, set Version to "New version" and click Deploy.');
@@ -722,15 +736,16 @@ function renderPipeline(){
 
   const isPausedCamp = (c) => (campaignStatus[c] || campaignStatusLive[c] || 'Active') === 'Paused';
 
-  const leads = leadData.leads.filter(l => l.date && l.date >= from && l.date <= to).filter(l => {
-    const m = mapByForm[l.form.toLowerCase()];
+  const formAllowed = (form) => {
+    const m = mapByForm[String(form).toLowerCase()];
     const id = m && m.adsetId;
     if (selectedKeys) return !!id && idsInView.has(id);
     if (statusFilter !== 'active') return true;
     if (!id) return false;
     const camp = (nameById[id] && nameById[id].campaign) || m.campaign;
     return !isPausedCamp(camp);
-  });
+  };
+  const leads = leadData.leads.filter(l => l.date && l.date >= from && l.date <= to && formAllowed(l.form));
   const undated = leadData.leads.filter(l => !l.date).length;
 
   const isPositive = (l) => l.status === 'Interested' || l.meeting;
@@ -828,6 +843,26 @@ function renderPipeline(){
     (unmapped.length ? ` Not mapped to an ad set: ${unmapped.join(', ')}.` : '') +
     (undated ? ` ${undated} leads in the tracker have no date and are left out.` : '');
 
+  // ---- Positive responses list ----
+  const unlocked = !!leadData.unlocked;
+  document.getElementById('keyBox').style.display = unlocked ? 'none' : 'flex';
+  const pos = (leadData.positives || []).filter(p => p.date && p.date >= from && p.date <= to && formAllowed(p.form))
+    .sort((a,b) => b.date.localeCompare(a.date));
+  const cols = [['date','Lead date'],['form','Form']]
+    .concat(unlocked ? [['name','Name'],['company','Company'],['title','Title']] : [])
+    .concat([['status','Current status'],['responseDate','Response'],['meeting','Meeting'],['evaluation','Interest evaluation'],['demo','Demo'],['poc','POC'],['sale','Sale']])
+    .concat(unlocked ? [['notes','Notes']] : []);
+  document.getElementById('posHead').innerHTML = cols.map(c => `<th>${c[1]}</th>`).join('');
+  const stColor = (st) => /sale|closed/i.test(st) ? '' : /not interested/i.test(st) ? ' warn' : '';
+  document.getElementById('posTable').innerHTML = pos.map(p => '<tr>' + cols.map(([k]) => {
+    const v = p[k] || '';
+    if (k === 'status') return `<td><span class="pill${stColor(v)}">${esc(v)}</span></td>`;
+    if (k === 'notes') return `<td style="min-width:260px; color:var(--sub); font-size:12px;">${esc(v)}</td>`;
+    return `<td style="white-space:${k==='name'||k==='date'?'nowrap':'normal'};">${v ? esc(v) : '<span style="color:var(--muted);">&mdash;</span>'}</td>`;
+  }).join('') + '</tr>').join('') || `<tr><td colspan="${cols.length}" style="text-align:center; color:var(--muted); padding:20px;">No positive responses for the selected filters.</td></tr>`;
+  document.getElementById('posNote').textContent = `${pos.length} positive responses with a lead date in this range (Overall Status is Interested, or a meeting is logged).` +
+    (unlocked ? '' : ' Names, companies and notes are hidden until you enter the passcode.');
+
   try {
     const sc = {};
     leads.forEach(l => { const s = l.status || 'No status yet'; sc[s] = (sc[s] || 0) + 1; });
@@ -869,6 +904,16 @@ function renderPipeline(){
     });
   } catch (e) { console.error('Pipeline chart failed:', e); }
 }
+
+document.getElementById('pipeKeyBtn').addEventListener('click', () => {
+  const k = document.getElementById('pipeKey').value.trim();
+  if (!k) return;
+  localStorage.setItem('pipelineKey', k);
+  document.getElementById('pipeStatus').textContent = 'Loading lead pipeline...';
+  loadLeads(API_URL).then(() => {
+    if (leadData && !leadData.unlocked) { localStorage.removeItem('pipelineKey'); document.getElementById('posNote').textContent = 'That passcode did not match. ' + document.getElementById('posNote').textContent; }
+  });
+});
 
 document.querySelectorAll('th[data-pkey]').forEach(th => {
   th.addEventListener('click', () => {

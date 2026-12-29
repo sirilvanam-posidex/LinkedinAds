@@ -13,7 +13,7 @@
  * because this web app is open to anyone with the URL.
  */
 
-const SCRIPT_VERSION = 'leads-2';
+const SCRIPT_VERSION = 'leads-3';
 const SHEET_NAME = 'Sheet1';
 const FORM_MAP_SHEET = 'Form Map';
 const LEADS_TRACKER_ID = '1dtJCM3_F5X1RR89FshbRecNgh9HL-tG6Hzse_PBRTh0';
@@ -26,7 +26,7 @@ function doGet(e) {
   const type = e && e.parameter && e.parameter.type;
   let payload;
   try {
-    payload = type === 'leads' ? getLeads() : getAdRows();
+    payload = type === 'leads' ? getLeads(e.parameter.key) : getAdRows();
   } catch (err) {
     payload = { error: String(err && err.message || err), version: SCRIPT_VERSION };
   }
@@ -65,7 +65,7 @@ function getAdRows() {
   return { rows: rows };
 }
 
-function getLeads() {
+function getLeads(key) {
   // ---- Form Map: Form Name | Ad Set ID | Ad Set Name | Campaign | Product ----
   const mapSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(FORM_MAP_SHEET);
   const formMap = [];
@@ -94,6 +94,34 @@ function getLeads() {
   const ws = SpreadsheetApp.openById(LEADS_TRACKER_ID).getSheetByName(LEADS_TAB);
   const t = ws.getRange(2, 1, Math.max(ws.getLastRow() - 1, 1), 25).getValues();
   const statusByEmail = {};
+  // Names and notes of positive responses are only returned with the right passcode.
+  // Set it in Apps Script > Project Settings > Script properties, as PIPELINE_KEY.
+  const secret = PropertiesService.getScriptProperties().getProperty('PIPELINE_KEY');
+  const unlocked = !!secret && String(key || '') === secret;
+  const positives = [];
+  t.forEach(row => {
+    const st = String(row[18] || '').trim();
+    if (st === 'Interested' || filled(row[20])) {
+      const p = {
+        date: normalizeLeadDate(row[0]) || '',
+        form: baseForm(row[1]),
+        status: st || 'Interested',
+        responseDate: dateText(row[15]),
+        meeting: dateText(row[20]).slice(0, 60),
+        evaluation: dateText(row[21]).slice(0, 60),
+        demo: dateText(row[22]).slice(0, 60),
+        poc: dateText(row[23]).slice(0, 60),
+        sale: dateText(row[24]).slice(0, 60)
+      };
+      if (unlocked) {
+        p.name = (String(row[2] || '') + ' ' + String(row[3] || '')).trim();
+        p.company = String(row[4] || '').trim();
+        p.title = String(row[6] || '').trim();
+        p.notes = String(row[17] || '').trim().slice(0, 300);
+      }
+      positives.push(p);
+    }
+  });
   t.forEach(row => {
     const rec = {
       called: filled(row[11]),
@@ -140,7 +168,12 @@ function getLeads() {
       }, st || {called:false, whatsapp:false, status:'', notInterested:false, meeting:false, evaluation:false, demo:false, poc:false, sale:false}));
     }
   });
-  return { leads: leads, formMap: formMap };
+  return { leads: leads, formMap: formMap, positives: positives, unlocked: unlocked };
+}
+
+function dateText(v) {
+  if (Object.prototype.toString.call(v) === '[object Date]') return isoFromDate(v);
+  return String(v === null || v === undefined ? '' : v).trim();
 }
 
 function seniorityOf(title) {
