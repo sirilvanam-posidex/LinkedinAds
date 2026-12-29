@@ -192,6 +192,8 @@
         <div class="chart-box"><canvas id="statusChart"></canvas></div>
       </div>
     </div>
+    <div class="section-title">Who the leads are (job title)</div>
+    <div class="card"><div class="chart-box"><canvas id="seniorityChart"></canvas></div></div>
     <div class="section-title">Weekly leads and positive responses</div>
     <div class="card"><div class="chart-box"><canvas id="pipeTrendChart"></canvas></div></div>
     <div class="section-title">By lead gen form (click header to sort)</div>
@@ -202,6 +204,8 @@
           <th data-pkey="campaign">Campaign / Ad set</th>
           <th class="num" data-pkey="spend">Spend (Rs.)</th>
           <th class="num" data-pkey="leads">Leads</th>
+          <th class="num" data-pkey="notrack">Not in tracker</th>
+          <th class="num" data-pkey="senior">Director+</th>
           <th class="num" data-pkey="called">Called</th>
           <th class="num" data-pkey="coverage">Call coverage</th>
           <th class="num" data-pkey="positive">Positive</th>
@@ -674,7 +678,7 @@ setPreset(7); // default view: last 7 days, Active campaigns only
 // ================= Leads pipeline =================
 let leadData = null, leadErr = null;
 let pipeSortKey = 'leads', pipeSortDir = -1;
-let statusChart, pipeTrendChart;
+let statusChart, pipeTrendChart, seniorityChart;
 
 async function loadLeads(url){
   try {
@@ -729,6 +733,7 @@ function renderPipeline(){
   const undated = leadData.leads.filter(l => !l.date).length;
 
   const isPositive = (l) => l.status === 'Interested' || l.meeting;
+  const isSenior = (l) => ['CXO or founder','VP or head','Director'].includes(l.seniority);
   const isNotInt = (l) => l.status === 'Not Interested' || l.notInterested;
 
   // ---- per form ----
@@ -739,10 +744,10 @@ function renderPipeline(){
     if (!forms[k]) {
       const nm = nameById[m.adsetId] || {};
       forms[k] = {form:k, adsetId:m.adsetId, campaign:nm.campaign || m.campaign || 'Not mapped', adset:nm.adset || m.adset || '',
-        leads:0, called:0, positive:0, meeting:0, following:0, noresp:0, notint:0};
+        leads:0, notrack:0, senior:0, called:0, positive:0, meeting:0, following:0, noresp:0, notint:0};
     }
     const f = forms[k];
-    f.leads++; if (l.called) f.called++; if (isPositive(l)) f.positive++; if (l.meeting) f.meeting++;
+    f.leads++; if (!l.inTracker) f.notrack++; if (isSenior(l)) f.senior++; if (l.called) f.called++; if (isPositive(l)) f.positive++; if (l.meeting) f.meeting++;
     if (l.status === 'Following Up') f.following++; if (l.status === 'No Response') f.noresp++; if (isNotInt(l)) f.notint++;
   });
   // Mapped forms with spend in view but no leads still deserve a row
@@ -750,7 +755,7 @@ function renderPipeline(){
     if (m.adsetId && spendById[m.adsetId] && !forms[m.form]) {
       const nm = nameById[m.adsetId] || {};
       forms[m.form] = {form:m.form, adsetId:m.adsetId, campaign:nm.campaign || m.campaign, adset:nm.adset || m.adset,
-        leads:0, called:0, positive:0, meeting:0, following:0, noresp:0, notint:0};
+        leads:0, notrack:0, senior:0, called:0, positive:0, meeting:0, following:0, noresp:0, notint:0};
     }
   });
   const list = Object.values(forms).map(f => {
@@ -761,8 +766,8 @@ function renderPipeline(){
     return f;
   });
 
-  const tot = {leads:leads.length, whatsapp:0, called:0, positive:0, meeting:0, demo:0, poc:0, sale:0};
-  leads.forEach(l => { if (l.whatsapp) tot.whatsapp++; if (l.called) tot.called++; if (isPositive(l)) tot.positive++;
+  const tot = {leads:leads.length, notrack:0, senior:0, whatsapp:0, called:0, positive:0, meeting:0, demo:0, poc:0, sale:0};
+  leads.forEach(l => { if (!l.inTracker) tot.notrack++; if (isSenior(l)) tot.senior++; if (l.whatsapp) tot.whatsapp++; if (l.called) tot.called++; if (isPositive(l)) tot.positive++;
     if (l.meeting) tot.meeting++; if (l.demo) tot.demo++; if (l.poc) tot.poc++; if (l.sale) tot.sale++; });
   let spend = 0;
   Object.keys(spendById).forEach(id => { if (mappedIds.has(id)) spend += spendById[id]; });
@@ -770,6 +775,8 @@ function renderPipeline(){
   const kpi = [
     ['Lead gen spend', rs(spend)],
     ['Leads', tot.leads.toLocaleString('en-IN')],
+    ['Director and above', tot.senior + (tot.leads ? ` <small style="font-size:13px; color:var(--sub);">${Math.round(tot.senior/tot.leads*100)}%</small>` : '')],
+    ['Not in tracker yet', tot.notrack],
     ['Called', tot.called + (tot.leads ? ` <small style="font-size:13px; color:var(--sub);">${Math.round(tot.called/tot.leads*100)}%</small>` : '')],
     ['Positive responses', tot.positive],
     ['Meetings booked', tot.meeting],
@@ -799,6 +806,8 @@ function renderPipeline(){
     <td>${esc(f.campaign)}${f.adset ? `<div style="color:var(--sub); font-size:12px;">${esc(f.adset)}</div>` : ''}</td>
     <td class="num">${f.spend ? rs(f.spend) : '&mdash;'}</td>
     <td class="num">${f.leads ? '<span class="pill">'+f.leads+'</span>' : 0}</td>
+    <td class="num">${f.notrack ? '<span class="pill warn">'+f.notrack+'</span>' : 0}</td>
+    <td class="num">${f.senior}</td>
     <td class="num">${f.called}</td>
     <td class="num">${f.leads ? Math.round(f.coverage*100) + '%' : '&mdash;'}</td>
     <td class="num">${f.positive}</td>
@@ -812,6 +821,7 @@ function renderPipeline(){
 
   const unmapped = list.filter(f => !f.adsetId).map(f => f.form);
   document.getElementById('pipeFooter').textContent =
+    `Leads come from the live LinkedIn leads sheet; call and status fields come from the leads tracker, matched by email. ` +
     `Leads dated ${from} to ${to}. Spend is LinkedIn spend for the same dates on the ad sets in the Form Map tab. ` +
     `Positive = Overall Status is Interested, or a meeting is logged.` +
     (unmapped.length ? ` Not mapped to an ad set: ${unmapped.join(', ')}.` : '') +
@@ -828,6 +838,17 @@ function renderPipeline(){
       data:{ labels:sEntries.map(e=>e[0]), datasets:[{ data:sEntries.map(e=>e[1]), backgroundColor:sEntries.map(e=>sColor[e[0]]||'#4a3aa7'), borderRadius:4 }] },
       options:{ indexAxis:'y', responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
         scales:{ x:{ticks:{color:'#9aa1ad'}, grid:{color:'#e2e5ea'}}, y:{ticks:{color:'#6b7280'}, grid:{display:false}} } }
+    });
+
+    const order = ['CXO or founder','VP or head','Director','Manager or specialist','Other','Student or job seeker','Not given'];
+    const sn = {}; leads.forEach(l => { const k = l.seniority || 'Not given'; sn[k] = (sn[k]||0) + 1; });
+    const sLabels = order.filter(k => sn[k]);
+    if (seniorityChart) seniorityChart.destroy();
+    seniorityChart = new Chart(document.getElementById('seniorityChart'), {
+      type:'bar',
+      data:{ labels:sLabels, datasets:[{ data:sLabels.map(k=>sn[k]), backgroundColor:sLabels.map(k=>['CXO or founder','VP or head','Director'].includes(k)?'#1baf7a':(k==='Student or job seeker'?'#e34948':'#2a78d6')), borderRadius:4 }] },
+      options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
+        scales:{ x:{ticks:{color:'#6b7280'}, grid:{display:false}}, y:{ticks:{color:'#9aa1ad', precision:0}, grid:{color:'#e2e5ea'}} } }
     });
 
     const wk = {};
