@@ -13,6 +13,7 @@
  * because this web app is open to anyone with the URL.
  */
 
+const SCRIPT_VERSION = 'leads-2';
 const SHEET_NAME = 'Sheet1';
 const FORM_MAP_SHEET = 'Form Map';
 const LEADS_TRACKER_ID = '1dtJCM3_F5X1RR89FshbRecNgh9HL-tG6Hzse_PBRTh0';
@@ -23,7 +24,13 @@ const LIVE_TABS = [{tab:'PMDM'}, {tab:'PDV New'}, {tab:'PDV'}, {tab:'Old'}];
 
 function doGet(e) {
   const type = e && e.parameter && e.parameter.type;
-  const payload = type === 'leads' ? getLeads() : getAdRows();
+  let payload;
+  try {
+    payload = type === 'leads' ? getLeads() : getAdRows();
+  } catch (err) {
+    payload = { error: String(err && err.message || err), version: SCRIPT_VERSION };
+  }
+  payload.version = SCRIPT_VERSION;
   payload.generated_at = new Date().toISOString();
   return ContentService.createTextOutput(JSON.stringify(payload))
     .setMimeType(ContentService.MimeType.JSON);

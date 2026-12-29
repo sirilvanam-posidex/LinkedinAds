@@ -684,7 +684,8 @@ async function loadLeads(url){
   try {
     const res = await fetch(url + '?type=leads');
     const json = await res.json();
-    if (!json.leads) throw new Error('The Apps Script did not return leads. Redeploy it with the new code.');
+    if (json.error) throw new Error('the Apps Script hit an error: ' + json.error);
+    if (!json.leads) throw new Error('the web app is still serving the old Apps Script code. In Apps Script, go to Deploy > Manage deployments, click the pencil on the deployment this dashboard uses, set Version to "New version" and click Deploy.');
     leadData = json;
   } catch (err) {
     leadErr = err;
